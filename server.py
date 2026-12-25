@@ -1,0 +1,787 @@
+"""FastAPI backend for the Video Harness web studio.
+
+Wraps the existing pipeline modules (agent, audio, subtitle, render) with a
+small REST API and stores every run as a self-contained folder under
+``output/<run_id>/``.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from agent import ReelScript, VerseLine, generate_script
+from audio import (
+    extract_timestamps,
+    get_audio_duration,
+    save_timestamps_json,
+    synthesize_voiceover,
+)
+from config import AppConfig, get_config
+from render import render_video
+from subtitle import build_ass_subtitles
+
+BASE_DIR = Path(__file__).resolve().parent
+FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
+RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+BACKGROUND_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+MUSIC_EXTS = (".mp3",)
+OVERLAY_EXTS = (".mp4", ".webm", ".mov")
+
+WATERMARK_POSITIONS = {"top_left", "top_right", "bottom_left", "bottom_right"}
+TTS_ENGINES = {"edge-tts", "elevenlabs"}
+LLM_PROVIDERS = {"auto", "gemini", "openai"}
+
+app = FastAPI(title="Video Harness Studio", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ---------------------------------------------------------------------------
+# Pydantic schemas
+# ---------------------------------------------------------------------------
+
+
+class Settings(BaseModel):
+    """All tunable settings coming from the studio UI."""
+
+    provider: Literal["auto", "gemini", "openai"] = "auto"
+    tts_engine: Literal["edge-tts", "elevenlabs"] = "edge-tts"
+    voice: str = ""
+    voice_volume: float = Field(default=1.0, ge=0.0, le=3.0)
+    bgm_volume: float = Field(default=0.15, ge=0.0, le=2.0)
+    bgm_fade_out_sec: float = Field(default=2.0, ge=0.0, le=30.0)
+    watermark_text: str = "@plusemon"
+    watermark_position: Literal["top_left", "top_right", "bottom_left", "bottom_right"] = (
+        "bottom_right"
+    )
+    bengali_font: str = "Noto Serif Bengali"
+    secondary_font: str = "Noto Nastaliq Urdu"
+    subtitle_fade_ms: int = Field(default=300, ge=0, le=2000)
+    subtitle_fade_out_ms: int | None = None
+
+
+class LineInput(BaseModel):
+    bengali: str = ""
+    urdu: str = ""
+    start: float | None = None
+    end: float | None = None
+
+
+class ScriptGenerateRequest(BaseModel):
+    topic: str = Field(min_length=1, max_length=500)
+    provider: Literal["auto", "gemini", "openai"] = "auto"
+    secondary_lang: str = "Urdu"
+    run_id: str | None = None
+
+
+class AudioGenerateRequest(BaseModel):
+    run_id: str | None = None
+    topic: str = ""
+    title: str = ""
+    lines: list[LineInput] = Field(min_length=1)
+    settings: Settings = Field(default_factory=Settings)
+    align: Literal["auto", "stable-ts", "whisper", "edge-boundaries", "proportional"] = "auto"
+
+
+class RenderRequest(BaseModel):
+    run_id: str
+    topic: str = ""
+    title: str = ""
+    lines: list[LineInput] = Field(default_factory=list)
+    segments: list[dict[str, Any]] = Field(default_factory=list)
+    settings: Settings = Field(default_factory=Settings)
+    assets: dict[str, str | None] = Field(default_factory=dict)
+    show_secondary: bool = True
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _slugify(text: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", text or "").strip("_").lower()
+    return cleaned[:28] or "reel"
+
+
+def _new_run_id(topic: str) -> str:
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    return f"{stamp}_{_slugify(topic)}_{uuid.uuid4().hex[:4]}"
+
+
+def _validate_run_id(run_id: str) -> str:
+    if not RUN_ID_RE.match(run_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid run_id.")
+    return run_id
+
+
+def _run_dir(cfg: AppConfig, run_id: str) -> Path:
+    _validate_run_id(run_id)
+    path = (cfg.output_dir / run_id).resolve()
+    if not path.is_relative_to(cfg.output_dir.resolve()):
+        raise HTTPException(status_code=400, detail="Invalid run path.")
+    return path
+
+
+def _ensure_run_dir(cfg: AppConfig, run_id: str) -> Path:
+    path = _run_dir(cfg, run_id)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _safe_asset_name(filename: str, allowed_exts: tuple[str, ...], kind: str) -> str:
+    name = Path(filename or "").name
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", name).strip("._")
+    if not name:
+        raise HTTPException(status_code=400, detail="Invalid file name.")
+    if not name.lower().endswith(allowed_exts):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported {kind} file type. Allowed: {', '.join(allowed_exts)}",
+        )
+    return name
+
+
+def _asset_kind_dir(cfg: AppConfig, kind: str) -> Path:
+    if kind == "background":
+        return cfg.assets_dir / "backgrounds"
+    if kind == "music":
+        return cfg.bgm_dir
+    if kind == "overlay":
+        return cfg.overlays_dir
+    raise HTTPException(status_code=400, detail="Unknown asset kind.")
+
+
+def _resolve_asset(cfg: AppConfig, kind: str, name: str | None) -> Path | None:
+    """Resolve an asset filename safely inside its asset directory."""
+    if not name or name.lower() in {"none", "null"}:
+        return None
+    safe = Path(name).name
+    if safe != name or safe in {".", ".."}:
+        raise HTTPException(status_code=400, detail=f"Invalid asset name: {name}")
+    directory = _asset_kind_dir(cfg, kind) if kind else None
+    if directory is None:
+        return None
+    path = (directory / safe).resolve()
+    if not path.is_relative_to(directory.resolve()) or not path.is_file():
+        raise HTTPException(status_code=404, detail=f"Asset not found: {name}")
+    return path
+
+
+def _asset_url(kind: str, name: str) -> str:
+    folder = {"background": "backgrounds", "music": "bg_music", "overlay": "overlays"}[kind]
+    return f"/assets/{folder}/{name}"
+
+
+def _list_assets(cfg: AppConfig) -> dict[str, list[dict[str, Any]]]:
+    specs = {
+        "background": (cfg.assets_dir / "backgrounds", BACKGROUND_EXTS),
+        "music": (cfg.bgm_dir, MUSIC_EXTS),
+        "overlay": (cfg.overlays_dir, OVERLAY_EXTS),
+    }
+    result: dict[str, list[dict[str, Any]]] = {}
+    for kind, (directory, exts) in specs.items():
+        items: list[dict[str, Any]] = []
+        if directory.is_dir():
+            for path in sorted(directory.iterdir()):
+                if path.is_file() and path.suffix.lower() in exts and path.name != ".gitkeep":
+                    stat = path.stat()
+                    items.append(
+                        {
+                            "kind": kind,
+                            "name": path.name,
+                            "url": _asset_url(kind, path.name),
+                            "size": stat.st_size,
+                            "mtime": int(stat.st_mtime),
+                        }
+                    )
+        result[kind] = items
+    return result
+
+
+def _apply_settings(cfg: AppConfig, s: Settings) -> None:
+    """Mutate an AppConfig with values coming from the GUI."""
+    cfg.audio.voice_volume = float(s.voice_volume)
+    cfg.audio.bgm_volume = float(s.bgm_volume)
+    cfg.audio.bgm_fade_out_sec = float(s.bgm_fade_out_sec)
+    if s.watermark_position in WATERMARK_POSITIONS:
+        cfg.watermark.position = s.watermark_position
+    cfg.watermark.text = (s.watermark_text or "").strip()
+    if s.bengali_font.strip():
+        cfg.subtitle.bengali_font = s.bengali_font.strip()
+    if s.secondary_font.strip():
+        cfg.subtitle.secondary_font = s.secondary_font.strip()
+    fade = int(s.subtitle_fade_ms)
+    cfg.subtitle.fade_in_ms = fade
+    cfg.subtitle.fade_out_ms = int(
+        s.subtitle_fade_out_ms if s.subtitle_fade_out_ms is not None else fade
+    )
+
+
+def _verse_lines(lines: list[LineInput]) -> list[VerseLine]:
+    verses: list[VerseLine] = []
+    for i, line in enumerate(lines):
+        bengali = line.bengali.strip()
+        if not bengali:
+            raise HTTPException(
+                status_code=400, detail=f"Line {i + 1}: Bengali text is required."
+            )
+        verses.append(VerseLine(bengali=bengali, urdu=line.urdu.strip()))
+    if not verses:
+        raise HTTPException(status_code=400, detail="At least one script line is required.")
+    return verses
+
+
+def _lines_payload(lines: list[LineInput]) -> list[dict[str, Any]]:
+    payload: list[dict[str, Any]] = []
+    for i, line in enumerate(lines):
+        item: dict[str, Any] = {
+            "bengali": line.bengali.strip(),
+            "urdu": line.urdu.strip(),
+        }
+        if line.start is not None:
+            item["start"] = float(line.start)
+        if line.end is not None:
+            item["end"] = float(line.end)
+        payload.append(item)
+    return payload
+
+
+def _segments_from_lines(
+    segments_in: list[dict[str, Any]], lines: list[LineInput]
+) -> list[dict[str, Any]]:
+    """Normalize incoming segments (preferred) or line start/end pairs."""
+    segments: list[dict[str, Any]] = []
+    if segments_in:
+        source = segments_in
+        for i, seg in enumerate(source):
+            bengali = str(seg.get("bengali", "")).strip()
+            urdu = str(seg.get("urdu", "")).strip()
+            if not bengali and i < len(lines):
+                bengali = lines[i].bengali.strip()
+                urdu = urdu or lines[i].urdu.strip()
+            start = float(seg.get("start", 0.0))
+            end = float(seg.get("end", start + 1.0))
+            if end <= start:
+                end = start + 0.5
+            if bengali:
+                segments.append(
+                    {
+                        "index": len(segments),
+                        "bengali": bengali,
+                        "urdu": urdu,
+                        "start": round(max(0.0, start), 3),
+                        "end": round(end, 3),
+                    }
+                )
+    else:
+        for line in lines:
+            bengali = line.bengali.strip()
+            if not bengali:
+                continue
+            start = float(line.start or 0.0)
+            end = float(line.end if line.end is not None else start + 2.0)
+            if end <= start:
+                end = start + 0.5
+            segments.append(
+                {
+                    "index": len(segments),
+                    "bengali": bengali,
+                    "urdu": line.urdu.strip(),
+                    "start": round(max(0.0, start), 3),
+                    "end": round(end, 3),
+                }
+            )
+    if not segments:
+        raise HTTPException(status_code=400, detail="No valid subtitle segments.")
+    return segments
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def _load_run_meta(run_dir: Path) -> dict[str, Any]:
+    meta = _read_json(run_dir / "run.json")
+    if not isinstance(meta, dict):
+        return {}
+    return meta
+
+
+def _save_run_meta(run_dir: Path, meta: dict[str, Any]) -> None:
+    meta["updated_at"] = _now_iso()
+    _write_json(run_dir / "run.json", meta)
+
+
+def _run_public(run_id: str, meta: dict[str, Any], run_dir: Path) -> dict[str, Any]:
+    """Build the API representation of a run."""
+    audio_path = run_dir / "voiceover.mp3"
+    video_path = run_dir / "final.mp4"
+    assets = meta.get("assets") or {}
+    result = dict(meta)
+    result["run_id"] = run_id
+    result["has_audio"] = audio_path.is_file()
+    result["has_video"] = video_path.is_file()
+    result["audio_url"] = (
+        f"/api/runs/{run_id}/audio?v={int(audio_path.stat().st_mtime)}"
+        if audio_path.is_file()
+        else None
+    )
+    result["video_url"] = (
+        f"/api/runs/{run_id}/video?v={int(video_path.stat().st_mtime)}"
+        if video_path.is_file()
+        else None
+    )
+    for kind in ("background", "music", "overlay"):
+        name = assets.get(kind) if isinstance(assets, dict) else None
+        result[f"{kind}_url"] = _asset_url(kind, name) if name else None
+    return result
+
+
+# ---------------------------------------------------------------------------
+# API routes
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    cfg = get_config()
+    defaults = Settings(
+        voice_volume=cfg.audio.voice_volume,
+        bgm_volume=cfg.audio.bgm_volume,
+        bgm_fade_out_sec=cfg.audio.bgm_fade_out_sec,
+        watermark_text=cfg.watermark.text,
+        watermark_position=(
+            cfg.watermark.position
+            if cfg.watermark.position in WATERMARK_POSITIONS
+            else "bottom_right"
+        ),
+        bengali_font=cfg.subtitle.bengali_font,
+        secondary_font=cfg.subtitle.secondary_font,
+        subtitle_fade_ms=cfg.subtitle.fade_in_ms,
+    )
+    return {
+        "status": "ok",
+        "has_gemini_key": bool(cfg.gemini_api_key),
+        "has_openai_key": bool(cfg.openai_api_key),
+        "has_elevenlabs_key": bool(cfg.elevenlabs_api_key),
+        "ffmpeg": shutil.which("ffmpeg") is not None,
+        "defaults": defaults.model_dump(),
+    }
+
+
+@app.post("/api/script/generate")
+def api_generate_script(payload: ScriptGenerateRequest) -> dict[str, Any]:
+    cfg = get_config()
+    cfg.ensure_dirs()
+    topic = payload.topic.strip()
+    if not topic:
+        raise HTTPException(status_code=400, detail="Topic is required.")
+    try:
+        script = generate_script(
+            topic=topic,
+            config=cfg,
+            provider=payload.provider,
+            secondary_lang=payload.secondary_lang or "Urdu",
+        )
+    except Exception as exc:  # noqa: BLE001 - surface provider errors to the UI
+        raise HTTPException(status_code=502, detail=f"Script generation failed: {exc}") from exc
+
+    script_data = script.model_dump()
+    if payload.run_id:
+        run_id = _validate_run_id(payload.run_id)
+        run_dir = _ensure_run_dir(cfg, run_id)
+        meta = _load_run_meta(run_dir)
+        meta.update({"topic": topic, "title": script.title})
+    else:
+        run_id = _new_run_id(topic)
+        run_dir = _ensure_run_dir(cfg, run_id)
+        meta = {
+            "run_id": run_id,
+            "topic": topic,
+            "title": script.title,
+            "created_at": _now_iso(),
+        }
+
+    meta["lines"] = script_data["lines"]
+    meta["segments"] = []
+    meta["script"] = script_data
+    meta["has_script"] = True
+    meta.pop("rendered_at", None)
+    _write_json(run_dir / "script.json", script_data)
+    _save_run_meta(run_dir, meta)
+    return {"run_id": run_id, "script": script_data, "run": _run_public(run_id, meta, run_dir)}
+
+
+@app.get("/api/assets")
+def api_list_assets() -> dict[str, Any]:
+    cfg = get_config()
+    cfg.ensure_dirs()
+    (cfg.assets_dir / "backgrounds").mkdir(parents=True, exist_ok=True)
+    return _list_assets(cfg)
+
+
+@app.post("/api/assets/upload")
+def api_upload_asset(
+    kind: Literal["background", "music", "overlay"] = Form(...),
+    file: UploadFile = File(...),
+) -> dict[str, Any]:
+    cfg = get_config()
+    cfg.ensure_dirs()
+    allowed = {
+        "background": BACKGROUND_EXTS,
+        "music": MUSIC_EXTS,
+        "overlay": OVERLAY_EXTS,
+    }[kind]
+    name = _safe_asset_name(file.filename or "", allowed, kind)
+    directory = _asset_kind_dir(cfg, kind)
+    directory.mkdir(parents=True, exist_ok=True)
+
+    target = directory / name
+    stem, suffix = target.stem, target.suffix
+    counter = 2
+    while target.exists():
+        target = directory / f"{stem}_{counter}{suffix}"
+        counter += 1
+
+    with target.open("wb") as out:
+        shutil.copyfileobj(file.file, out)
+    file.file.close()
+    stat = target.stat()
+    return {
+        "kind": kind,
+        "name": target.name,
+        "url": _asset_url(kind, target.name),
+        "size": stat.st_size,
+        "mtime": int(stat.st_mtime),
+    }
+
+
+@app.post("/api/audio/generate")
+def api_generate_audio(payload: AudioGenerateRequest) -> dict[str, Any]:
+    cfg = get_config()
+    cfg.ensure_dirs()
+    _apply_settings(cfg, payload.settings)
+    verses = _verse_lines(payload.lines)
+
+    if payload.run_id:
+        run_id = _validate_run_id(payload.run_id)
+        run_dir = _ensure_run_dir(cfg, run_id)
+        meta = _load_run_meta(run_dir)
+    else:
+        run_id = _new_run_id(payload.topic or verses[0].bengali)
+        run_dir = _ensure_run_dir(cfg, run_id)
+        meta = {
+            "run_id": run_id,
+            "topic": payload.topic.strip() or "Untitled",
+            "title": payload.title.strip() or "Untitled",
+            "created_at": _now_iso(),
+        }
+
+    voiceover_path = run_dir / "voiceover.mp3"
+    try:
+        _, boundaries = synthesize_voiceover(
+            lines=verses,
+            output_path=voiceover_path,
+            config=cfg,
+            engine=payload.settings.tts_engine,
+            voice=(payload.settings.voice or "").strip() or None,
+        )
+        duration = get_audio_duration(voiceover_path)
+        segments = extract_timestamps(
+            audio_path=voiceover_path,
+            lines=verses,
+            config=cfg,
+            boundaries=boundaries,
+            backend=payload.align,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Audio generation failed: {exc}") from exc
+
+    if duration <= 0 and segments:
+        duration = float(segments[-1]["end"])
+    save_timestamps_json(segments, run_dir / "timestamps.json")
+
+    lines_data = [
+        {
+            "bengali": verse.bengali,
+            "urdu": verse.urdu,
+            "start": seg.get("start", 0.0),
+            "end": seg.get("end", 0.0),
+        }
+        for verse, seg in zip(verses, segments)
+    ]
+
+    meta.update(
+        {
+            "topic": payload.topic.strip() or meta.get("topic") or "",
+            "title": payload.title.strip() or meta.get("title") or "",
+            "lines": lines_data,
+            "segments": segments,
+            "settings": payload.settings.model_dump(),
+            "audio_duration": round(duration, 3),
+            "audio_generated_at": _now_iso(),
+            "align": payload.align,
+        }
+    )
+    # A new voiceover invalidates the previous render.
+    meta.pop("rendered_at", None)
+    old_video = run_dir / "final.mp4"
+    if old_video.exists():
+        old_video.unlink()
+
+    _write_json(
+        run_dir / "script.json",
+        {
+            "topic": meta.get("topic", ""),
+            "title": meta.get("title", ""),
+            "lines": [{"bengali": v.bengali, "urdu": v.urdu} for v in verses],
+            "bg_prompt": (meta.get("script") or {}).get("bg_prompt", ""),
+        },
+    )
+    _save_run_meta(run_dir, meta)
+
+    public = _run_public(run_id, meta, run_dir)
+    return {
+        "run_id": run_id,
+        "segments": segments,
+        "lines": lines_data,
+        "duration": round(duration, 3),
+        "audio_url": public["audio_url"],
+        "run": public,
+    }
+
+
+@app.post("/api/render")
+def api_render(payload: RenderRequest) -> dict[str, Any]:
+    cfg = get_config()
+    cfg.ensure_dirs()
+    run_id = _validate_run_id(payload.run_id)
+    run_dir = _ensure_run_dir(cfg, run_id)
+    meta = _load_run_meta(run_dir)
+
+    voiceover_path = run_dir / "voiceover.mp3"
+    if not voiceover_path.is_file():
+        raise HTTPException(
+            status_code=400,
+            detail="No voiceover found for this run. Generate audio & timestamps first.",
+        )
+
+    _apply_settings(cfg, payload.settings)
+    lines = payload.lines or []
+    if lines:
+        _verse_lines(lines)
+
+    segments_source = payload.segments
+    if not segments_source:
+        saved_segments = _read_json(run_dir / "timestamps.json")
+        if isinstance(saved_segments, list):
+            segments_source = saved_segments
+    segments = _segments_from_lines(segments_source, lines)
+
+    assets = payload.assets or {}
+    bg_image = _resolve_asset(cfg, "background", assets.get("background"))
+    bg_audio = _resolve_asset(cfg, "music", assets.get("music"))
+    overlay_video = _resolve_asset(cfg, "overlay", assets.get("overlay"))
+
+    show_secondary = payload.show_secondary and any(seg.get("urdu") for seg in segments)
+    ass_path = run_dir / "subtitles.ass"
+    build_ass_subtitles(
+        segments=segments,
+        output_path=ass_path,
+        config=cfg,
+        show_secondary=show_secondary,
+    )
+
+    duration = get_audio_duration(voiceover_path)
+    if duration <= 0:
+        duration = max(float(seg.get("end", 0.0)) for seg in segments)
+    duration = max(duration, 1.0)
+
+    output_path = run_dir / "final.mp4"
+    try:
+        render_video(
+            bg_image=bg_image,
+            voiceover_audio=voiceover_path,
+            subtitle_ass=ass_path,
+            output_path=output_path,
+            duration_sec=duration,
+            config=cfg,
+            bg_audio=bg_audio,
+            overlay_video=overlay_video,
+            brand_name=cfg.watermark.text,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"Render failed: {exc}") from exc
+
+    save_timestamps_json(segments, run_dir / "timestamps.json")
+    meta.update(
+        {
+            "topic": payload.topic.strip() or meta.get("topic") or "",
+            "title": payload.title.strip() or meta.get("title") or "",
+            "lines": _lines_payload(lines)
+            if lines
+            else [
+                {
+                    "bengali": seg.get("bengali", ""),
+                    "urdu": seg.get("urdu", ""),
+                    "start": seg.get("start", 0.0),
+                    "end": seg.get("end", 0.0),
+                }
+                for seg in segments
+            ],
+            "segments": segments,
+            "settings": payload.settings.model_dump(),
+            "assets": {
+                "background": Path(bg_image).name if bg_image else None,
+                "music": Path(bg_audio).name if bg_audio else None,
+                "overlay": Path(overlay_video).name if overlay_video else None,
+            },
+            "show_secondary": show_secondary,
+            "render_duration": round(duration, 3),
+            "rendered_at": _now_iso(),
+        }
+    )
+    _save_run_meta(run_dir, meta)
+    public = _run_public(run_id, meta, run_dir)
+    return {"run_id": run_id, "video_url": public["video_url"], "duration": round(duration, 3), "run": public}
+
+
+@app.get("/api/runs")
+def api_list_runs() -> dict[str, Any]:
+    cfg = get_config()
+    cfg.ensure_dirs()
+    runs: list[dict[str, Any]] = []
+    for directory in cfg.output_dir.iterdir():
+        if not directory.is_dir() or directory.name.startswith("."):
+            continue
+        meta = _read_json(directory / "run.json")
+        if not isinstance(meta, dict):
+            continue
+        public = _run_public(directory.name, meta, directory)
+        runs.append(
+            {
+                "run_id": directory.name,
+                "topic": public.get("topic", ""),
+                "title": public.get("title", ""),
+                "created_at": public.get("created_at"),
+                "updated_at": public.get("updated_at"),
+                "has_script": bool(public.get("lines")),
+                "has_audio": public["has_audio"],
+                "has_video": public["has_video"],
+                "rendered_at": public.get("rendered_at"),
+                "video_url": public["video_url"],
+            }
+        )
+    runs.sort(key=lambda r: r.get("updated_at") or r.get("created_at") or "", reverse=True)
+    return {"runs": runs}
+
+
+@app.get("/api/runs/{run_id}")
+def api_get_run(run_id: str) -> dict[str, Any]:
+    cfg = get_config()
+    run_dir = _run_dir(cfg, run_id)
+    if not run_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Run not found.")
+    meta = _read_json(run_dir / "run.json")
+    if not isinstance(meta, dict):
+        raise HTTPException(status_code=404, detail="Run metadata not found.")
+    public = _run_public(run_id, meta, run_dir)
+    script = _read_json(run_dir / "script.json")
+    public["script"] = script if isinstance(script, dict) else None
+    return {"run": public}
+
+
+@app.delete("/api/runs/{run_id}")
+def api_delete_run(run_id: str) -> dict[str, Any]:
+    cfg = get_config()
+    run_dir = _run_dir(cfg, run_id)
+    if not run_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Run not found.")
+    shutil.rmtree(run_dir)
+    return {"deleted": run_id}
+
+
+@app.get("/api/runs/{run_id}/video")
+def api_get_run_video(run_id: str, download: bool = Query(default=False)) -> FileResponse:
+    cfg = get_config()
+    run_dir = _run_dir(cfg, run_id)
+    video_path = run_dir / "final.mp4"
+    if not video_path.is_file():
+        raise HTTPException(status_code=404, detail="Video not rendered yet.")
+    return FileResponse(
+        video_path,
+        media_type="video/mp4",
+        filename=f"{run_id}.mp4" if download else None,
+        content_disposition_type="attachment" if download else "inline",
+    )
+
+
+@app.get("/api/runs/{run_id}/audio")
+def api_get_run_audio(run_id: str) -> FileResponse:
+    cfg = get_config()
+    run_dir = _run_dir(cfg, run_id)
+    audio_path = run_dir / "voiceover.mp3"
+    if not audio_path.is_file():
+        raise HTTPException(status_code=404, detail="No voiceover audio for this run.")
+    return FileResponse(
+        audio_path,
+        media_type="audio/mpeg",
+        content_disposition_type="inline",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Static mounts (must be added after API routes)
+# ---------------------------------------------------------------------------
+
+_cfg = get_config()
+_cfg.ensure_dirs()
+(_cfg.assets_dir / "backgrounds").mkdir(parents=True, exist_ok=True)
+app.mount("/assets", StaticFiles(directory=str(_cfg.assets_dir)), name="assets")
+
+if FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")
+
+
+@app.get("/api")
+def api_root() -> dict[str, str]:
+    return {"name": "Video Harness Studio API", "docs": "/docs"}

@@ -3,6 +3,11 @@ pydantic>=2.0.0
 edge-tts>=6.1.12
 requests>=2.31.0
 
+# Web GUI backend (FastAPI studio)
+fastapi>=0.110.0
+uvicorn>=0.29.0
+python-multipart>=0.0.9
+
 # Optional LLM providers (install the one you use)
 google-genai>=1.0.0
 openai>=1.40.0

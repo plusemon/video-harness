@@ -81,7 +81,7 @@ class AudioConfig:
 class WatermarkConfig:
     """Subtle corner watermark settings."""
 
-    text: str = field(default_factory=lambda: os.getenv("BRAND_NAME", "@PoetryReels"))
+    text: str = field(default_factory=lambda: os.getenv("BRAND_NAME", "@plusemon"))
     font: str = "Noto Sans Bengali"
     font_size: int = 32
     opacity: float = 0.45
