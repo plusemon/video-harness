@@ -61,15 +61,24 @@ export default function PreviewCanvas({
   onActiveIndexChange,
   audioUrl = null,
   audioDuration = 0,
+  musicUrl = null,
+  bgmVolume = 0.15,
+  bgmFadeOutSec = 2.0,
   videoUrl = null,
 }) {
   const stageEl = useRef(null)
   const audioEl = useRef(null)
+  const musicEl = useRef(null)
   const rafId = useRef(null)
   const activeIndexRef = useRef(activeIndex)
   const linesRef = useRef(lines)
+  const bgmVolumeRef = useRef(bgmVolume)
+  const bgmFadeRef = useRef(bgmFadeOutSec)
+  const durationRef = useRef(audioDuration)
   activeIndexRef.current = activeIndex
   linesRef.current = lines
+  bgmVolumeRef.current = bgmVolume
+  bgmFadeRef.current = bgmFadeOutSec
 
   const [canvasW, setCanvasW] = useState(300)
   const [viewMode, setViewMode] = useState(videoUrl ? 'video' : 'preview')
@@ -92,9 +101,53 @@ export default function PreviewCanvas({
     rafId.current = null
   }
 
+  function pauseMusic() {
+    const el = musicEl.current
+    if (el && !el.paused) el.pause()
+  }
+
+  function seekMusic(t) {
+    const el = musicEl.current
+    if (!el) return
+    const total = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0
+    try {
+      el.currentTime = total ? Math.max(0, t) % total : 0
+    } catch {
+      el.currentTime = 0
+    }
+  }
+
+  function applyMusicVolume(t) {
+    const el = musicEl.current
+    if (!el) return
+    const base = Math.max(0, Number(bgmVolumeRef.current) || 0)
+    const fade = Math.max(0, Number(bgmFadeRef.current) || 0)
+    const total = Number(durationRef.current) || 0
+    let gain = base
+    if (total > 0 && fade > 0) {
+      const remaining = total - t
+      if (remaining < fade) gain = base * Math.max(0, remaining / Math.max(fade, 0.001))
+    }
+    // HTMLMediaElement volume is capped at 1.0, but the renderer allows up to 2.0
+    el.volume = Math.min(1, gain)
+  }
+
+  function syncMusic(t) {
+    const el = musicEl.current
+    if (!el) return
+    if (!el.paused) {
+      const total = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0
+      const target = total ? Math.max(0, t) % total : Math.max(0, t)
+      // Keep the looped track locked to the voiceover timeline.
+      if (Math.abs(el.currentTime - target) > 0.5) seekMusic(t)
+      applyMusicVolume(t)
+    }
+  }
+
   function pauseAudio() {
     const el = audioEl.current
     if (el && !el.paused) el.pause()
+    pauseMusic()
     setIsPlaying(false)
     stopRaf()
   }
@@ -102,8 +155,10 @@ export default function PreviewCanvas({
   function tick() {
     const el = audioEl.current
     if (el && !el.paused) {
-      setCurrentTime(el.currentTime)
-      const idx = pickLineAt(linesRef.current, el.currentTime)
+      const t = el.currentTime
+      setCurrentTime(t)
+      syncMusic(t)
+      const idx = pickLineAt(linesRef.current, t)
       if (idx !== activeIndexRef.current) onActiveIndexChange?.(idx)
       rafId.current = requestAnimationFrame(tick)
     } else {
@@ -116,11 +171,22 @@ export default function PreviewCanvas({
     if (!el) return
     if (el.paused) {
       try {
-        await el.play()
+        const total = Number(durationRef.current) || 0
+        if (el.ended || (total > 0 && el.currentTime >= total - 0.05)) {
+          // Playing again from the end should restart the preview from the top.
+          el.currentTime = 0
+          setCurrentTime(0)
+          if (linesRef.current.length) onActiveIndexChange?.(0)
+        }
+        seekMusic(el.currentTime)
+        applyMusicVolume(el.currentTime)
+        await Promise.allSettled([el.play(), musicEl.current?.play()])
+        if (el.paused) throw new Error('Voiceover did not start')
         setIsPlaying(true)
         stopRaf()
         rafId.current = requestAnimationFrame(tick)
       } catch {
+        pauseMusic()
         setIsPlaying(false)
       }
     } else {
@@ -129,6 +195,7 @@ export default function PreviewCanvas({
   }
 
   function onAudioEnded() {
+    pauseMusic()
     setIsPlaying(false)
     setCurrentTime(0)
     stopRaf()
@@ -144,6 +211,8 @@ export default function PreviewCanvas({
     if (!el) return
     const t = Number(event.target.value)
     el.currentTime = t
+    seekMusic(t)
+    applyMusicVolume(t)
     setCurrentTime(t)
     const idx = pickLineAt(lines, t)
     if (idx !== activeIndex) onActiveIndexChange?.(idx)
@@ -153,6 +222,11 @@ export default function PreviewCanvas({
     const el = audioEl.current
     if (!el) return
     el.currentTime = 0
+    const m = musicEl.current
+    if (m) {
+      m.currentTime = 0
+      applyMusicVolume(0)
+    }
     setCurrentTime(0)
     if (idxSafe(0) !== activeIndex) onActiveIndexChange?.(0)
     if (el.paused) togglePlay()
@@ -179,6 +253,7 @@ export default function PreviewCanvas({
     if (videoUrl) {
       const el = audioEl.current
       if (el && !el.paused) el.pause()
+      pauseMusic()
       setIsPlaying(false)
       stopRaf()
     }
@@ -187,11 +262,32 @@ export default function PreviewCanvas({
   useEffect(() => {
     const el = audioEl.current
     if (el && !el.paused) el.pause()
+    const m = musicEl.current
+    if (m && !m.paused) m.pause()
     setIsPlaying(false)
     stopRaf()
     setCurrentTime(0)
     setMediaDuration(0)
   }, [audioUrl])
+
+  useEffect(() => {
+    const m = musicEl.current
+    if (!m) return
+    if (!m.paused) m.pause()
+    m.currentTime = 0
+    applyMusicVolume(0)
+    // If a track is picked mid-playback, bring it in at the voiceover position.
+    const voice = audioEl.current
+    if (voice && !voice.paused) {
+      seekMusic(voice.currentTime)
+      applyMusicVolume(voice.currentTime)
+      m.play().catch(() => {})
+    }
+  }, [musicUrl])
+
+  useEffect(() => {
+    applyMusicVolume(currentTime)
+  }, [bgmVolume, bgmFadeOutSec])
 
   const canvasH = Math.round((canvasW * 16) / 9)
 
@@ -214,6 +310,7 @@ export default function PreviewCanvas({
   }
 
   const duration = audioDuration || mediaDuration || 0
+  durationRef.current = duration
 
   const progressPct = duration
     ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
@@ -444,6 +541,15 @@ export default function PreviewCanvas({
                     onLoadedMetadata={onLoadedMetadata}
                     onEnded={onAudioEnded}
                   ></audio>
+                  {musicUrl && (
+                    <audio
+                      ref={musicEl}
+                      src={musicUrl}
+                      loop
+                      preload="auto"
+                      aria-hidden="true"
+                    ></audio>
+                  )}
                   <button
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gold text-ink transition hover:bg-gold-soft"
                     title={isPlaying ? 'Pause voiceover' : 'Play voiceover'}
