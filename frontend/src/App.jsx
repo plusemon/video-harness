@@ -19,6 +19,7 @@ import {
 import SidebarControls from './components/SidebarControls.jsx'
 import PreviewCanvas from './components/PreviewCanvas.jsx'
 import ScriptEditor from './components/ScriptEditor.jsx'
+import { CAPTION_DEFAULTS } from './captions.js'
 
 // ---------------------------------------------------------------------------
 // Helpers: API, logging, timings
@@ -113,9 +114,42 @@ const initialSettings = {
   bgm_fade_out_sec: 2.0,
   watermark_text: '@plusemon',
   watermark_position: 'bottom_right',
-  bengali_font: 'Noto Serif Bengali',
-  secondary_font: 'Noto Nastaliq Urdu',
-  subtitle_fade_ms: 300,
+  ...Object.fromEntries(
+    ['bengali', 'urdu'].flatMap((lang) =>
+      Object.entries(CAPTION_DEFAULTS[lang]).map(([key, value]) => [`${lang}_${key}`, value]),
+    ),
+  ),
+}
+
+function normalizeSettings(saved) {
+  const source = saved && typeof saved === 'object' ? saved : {}
+  const next = { ...initialSettings }
+  for (const key of Object.keys(initialSettings)) {
+    if (source[key] !== undefined && source[key] !== null) next[key] = source[key]
+  }
+  // Migrate legacy flat caption settings from older run.json files.
+  if (source.urdu_font === undefined && source.secondary_font) {
+    next.urdu_font = source.secondary_font
+  }
+  if (source.bengali_fade_ms === undefined && source.subtitle_fade_ms != null) {
+    next.bengali_fade_ms = source.subtitle_fade_ms
+  }
+  if (source.urdu_fade_ms === undefined && source.subtitle_fade_ms != null) {
+    next.urdu_fade_ms = source.subtitle_fade_ms
+  }
+  return next
+}
+
+function reconcileFonts(settings, fonts) {
+  let next = settings
+  for (const lang of ['bengali', 'urdu']) {
+    const list = fonts?.[lang] || []
+    const key = `${lang}_font`
+    if (list.length && !list.some((font) => font.name === settings[key])) {
+      next = { ...next, [key]: list[0].name }
+    }
+  }
+  return next
 }
 
 export default function App() {
@@ -130,6 +164,8 @@ export default function App() {
   const [activeIndex, setActiveIndex] = useState(0)
 
   const [settings, setSettings] = useState(initialSettings)
+  const [fonts, setFonts] = useState({ bengali: [], urdu: [] })
+  const [captionTab, setCaptionTab] = useState('bengali')
   const [assets, setAssets] = useState({ background: [], music: [], overlay: [] })
   const [selected, setSelected] = useState({ background: null, music: null, overlay: null })
 
@@ -213,6 +249,20 @@ export default function App() {
       }
     } catch (err) {
       pushLog(`Could not reach backend health check: ${err.message}`, 'warn')
+    }
+  }
+
+  async function loadFonts() {
+    try {
+      const data = await api('/api/fonts')
+      const nextFonts = {
+        bengali: data.bengali || [],
+        urdu: data.urdu || [],
+      }
+      setFonts(nextFonts)
+      setSettings((prev) => reconcileFonts(prev, nextFonts))
+    } catch (err) {
+      pushLog(`Could not load caption fonts: ${err.message}`, 'warn')
     }
   }
 
@@ -475,17 +525,7 @@ export default function App() {
       setLines(nextLines)
       setActiveIndex(0)
 
-      if (r.settings) {
-        setSettings((prev) => {
-          const next = { ...prev }
-          for (const k of Object.keys(prev)) {
-            if (r.settings[k] !== undefined && r.settings[k] !== null) {
-              next[k] = r.settings[k]
-            }
-          }
-          return next
-        })
-      }
+      setSettings(reconcileFonts(normalizeSettings(r.settings), fonts))
       setSelected({
         background: r.assets?.background || null,
         music: r.assets?.music || null,
@@ -514,7 +554,7 @@ export default function App() {
     document.addEventListener('click', onDocClick)
     ;(async () => {
       await loadHealth()
-      await Promise.all([loadAssets(), loadRuns()])
+      await Promise.all([loadAssets(), loadRuns(), loadFonts()])
       pushLog('Studio ready. Enter a topic or open a past run from History.', 'info')
     })()
     return () => document.removeEventListener('click', onDocClick)
@@ -708,6 +748,8 @@ export default function App() {
             selected={selected}
             topic={topic}
             assets={assets}
+            fonts={fonts}
+            captionTab={captionTab}
             busy={busy}
             uploading={uploading}
             health={health}
@@ -717,6 +759,16 @@ export default function App() {
             }
             onSelectedChange={(key, value) =>
               setSelected((prev) => ({ ...prev, [key]: value }))
+            }
+            onCaptionTabChange={setCaptionTab}
+            onCaptionChange={(lang, patch) =>
+              setSettings((prev) => {
+                const next = { ...prev }
+                for (const [key, value] of Object.entries(patch || {})) {
+                  next[`${lang}_${key}`] = value
+                }
+                return next
+              })
             }
             onGenerateScript={generateScript}
             onUpload={uploadAsset}
@@ -731,9 +783,8 @@ export default function App() {
             overlayActive={overlayActive}
             watermarkText={settings.watermark_text}
             watermarkPosition={settings.watermark_position}
-            bengaliFont={settings.bengali_font}
-            secondaryFont={settings.secondary_font}
-            subtitleFadeMs={settings.subtitle_fade_ms}
+            settings={settings}
+            fonts={fonts}
             line={currentLine}
             lines={lines}
             audioUrl={audioUrl}
@@ -742,6 +793,16 @@ export default function App() {
             bgmVolume={settings.bgm_volume}
             bgmFadeOutSec={settings.bgm_fade_out_sec}
             videoUrl={videoUrl}
+            onCaptionChange={(lang, patch) =>
+              setSettings((prev) => {
+                const next = { ...prev }
+                for (const [key, value] of Object.entries(patch || {})) {
+                  next[`${lang}_${key}`] = value
+                }
+                return next
+              })
+            }
+            onCaptionSelect={setCaptionTab}
           />
         </div>
 

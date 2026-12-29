@@ -131,7 +131,11 @@ def build_ffmpeg_command(
 
     # Layer 3: Burned-in bilingual ASS subtitles
     escaped_ass = _escape_filter_path(subtitle_ass)
-    filters.append(f"{video_label}ass='{escaped_ass}'[subbed]")
+    ass_filter = f"ass='{escaped_ass}'"
+    fonts_dir = config.assets_dir / "fonts"
+    if fonts_dir.is_dir():
+        ass_filter += f":fontsdir='{_escape_filter_path(fonts_dir)}'"
+    filters.append(f"{video_label}{ass_filter}[subbed]")
     video_label = "[subbed]"
 
     # Layer 4: Subtle corner text watermark

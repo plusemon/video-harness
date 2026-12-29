@@ -10,6 +10,15 @@ import {
   Layers,
   PencilLine,
 } from 'lucide-react'
+import {
+  CANVAS_H,
+  CANVAS_W,
+  MAX_X,
+  MIN_X,
+  captionConfig,
+  captionGeometry,
+  fontLineHeight,
+} from '../captions.js'
 
 // Deterministic floating particles for the live overlay hint
 const particles = Array.from({ length: 18 }, (_, i) => ({
@@ -52,9 +61,8 @@ export default function PreviewCanvas({
   overlayActive = false,
   watermarkText = '',
   watermarkPosition = 'bottom_right',
-  bengaliFont = 'Noto Serif Bengali',
-  secondaryFont = 'Noto Nastaliq Urdu',
-  subtitleFadeMs = 300,
+  settings = {},
+  fonts = { bengali: [], urdu: [] },
   line = { bengali: '', urdu: '' },
   lines = [],
   activeIndex = 0,
@@ -65,8 +73,11 @@ export default function PreviewCanvas({
   bgmVolume = 0.15,
   bgmFadeOutSec = 2.0,
   videoUrl = null,
+  onCaptionChange,
+  onCaptionSelect,
 }) {
   const stageEl = useRef(null)
+  const canvasEl = useRef(null)
   const audioEl = useRef(null)
   const musicEl = useRef(null)
   const rafId = useRef(null)
@@ -89,9 +100,13 @@ export default function PreviewCanvas({
   function measure() {
     const el = stageEl.current
     if (!el) return
-    const rect = el.getBoundingClientRect()
-    const maxH = Math.max(160, rect.height)
-    const maxW = Math.max(120, rect.width)
+    const cs = getComputedStyle(el)
+    const padX =
+      (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+    const padY =
+      (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+    const maxH = Math.max(160, el.clientHeight - padY)
+    const maxW = Math.max(120, el.clientWidth - padX)
     const w = Math.min(maxW, (maxH * 9) / 16)
     setCanvasW(Math.floor(w))
   }
@@ -236,6 +251,40 @@ export default function PreviewCanvas({
     return Math.min(Math.max(0, i), Math.max(0, lines.length - 1))
   }
 
+  function startCaptionDrag(lang, event) {
+    if (event.button !== undefined && event.button !== 0) return
+    const canvas = canvasEl.current
+    if (!canvas || !onCaptionChange) return
+    event.preventDefault()
+    event.stopPropagation()
+    onCaptionSelect?.(lang)
+    const rect = canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const geo = captionGeometry(captionConfig(settings, lang))
+    const startX = event.clientX
+    const startY = event.clientY
+    const round = (v) => Math.round(v * 10000) / 10000
+
+    function onMove(ev) {
+      const nextX = geo.x + ((ev.clientX - startX) / rect.width) * CANVAS_W
+      const nextY = geo.y + ((ev.clientY - startY) / rect.height) * CANVAS_H
+      const clampedX = Math.min(Math.max(nextX, MIN_X), MAX_X)
+      const clampedY = Math.min(Math.max(nextY, 0), CANVAS_H)
+      onCaptionChange(lang, {
+        x: round(clampedX / CANVAS_W),
+        y: round(clampedY / CANVAS_H),
+      })
+    }
+    function onUp() {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
   useEffect(() => {
     measure()
     const observer = new ResizeObserver(measure)
@@ -298,16 +347,21 @@ export default function PreviewCanvas({
 
   const hasLine = !!(line?.bengali?.trim() || line?.urdu?.trim())
   const lineCount = lines.length
+  const canvasScale = canvasW / CANVAS_W
 
   const downloadHref = videoUrl
     ? videoUrl + (videoUrl.includes('?') ? '&' : '?') + 'download=1'
     : '#'
 
-  const subtitleStyle = {
-    '--preview-bengali-font': `'${bengaliFont}'`,
-    '--preview-urdu-font': `'${secondaryFont}'`,
-    '--fade-ms': `${Math.max(0, Math.min(2000, subtitleFadeMs))}ms`,
-  }
+  const captionLayers = [
+    { lang: 'bengali', text: line?.bengali || '' },
+    { lang: 'urdu', text: line?.urdu || '' },
+  ]
+    .map(({ lang, text }) => {
+      const cfg = captionConfig(settings, lang)
+      return { lang, text, cfg, geo: captionGeometry(cfg) }
+    })
+    .filter(({ text, cfg }) => cfg.show && text.trim())
 
   const duration = audioDuration || mediaDuration || 0
   durationRef.current = duration
@@ -365,7 +419,7 @@ export default function PreviewCanvas({
           {/* Rendered video player */}
           {viewMode === 'video' && videoUrl ? (
             <div
-              className="relative z-10 overflow-hidden rounded-2xl border border-line bg-black shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)]"
+              className="relative z-10 shrink-0 overflow-hidden rounded-2xl border border-line bg-black shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)]"
               style={{ width: canvasW + 'px', height: canvasH + 'px' }}
             >
               <video
@@ -380,11 +434,11 @@ export default function PreviewCanvas({
           ) : (
             /* Live 9:16 mockup */
             <div
-              className="relative z-10 overflow-hidden rounded-2xl border border-line bg-[#0f1219] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/5"
+              ref={canvasEl}
+              className="relative z-10 shrink-0 overflow-hidden rounded-2xl border border-line bg-[#0f1219] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/5"
               style={{
                 width: canvasW + 'px',
                 height: canvasH + 'px',
-                containerType: 'inline-size',
               }}
             >
               {/* Background layer */}
@@ -437,80 +491,85 @@ export default function PreviewCanvas({
               {/* Watermark */}
               {watermarkText && watermarkText.trim() && (
                 <div
-                  className="font-bengali pointer-events-none absolute select-none whitespace-nowrap font-medium text-white"
+                  className="pointer-events-none absolute select-none whitespace-nowrap text-white"
                   style={{
                     ...watermarkStyle,
-                    fontSize: '2.9cqw',
+                    fontFamily: "'DejaVu Sans', sans-serif",
+                    fontSize: `${32 * canvasScale}px`,
                     opacity: 0.45,
-                    textShadow: '0 1px 4px rgba(0,0,0,0.6)',
                   }}
                 >
                   {watermarkText}
                 </div>
               )}
 
-              {/* Subtitles */}
-              <div
-                className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-[7cqw]"
-                style={subtitleStyle}
-              >
-                {hasLine ? (
-                  <div
-                    key={'sub-' + activeIndex}
-                    className="subtitle-block flex w-full flex-col items-center text-center"
-                  >
-                    {line.urdu && line.urdu.trim() && (
-                      <p
-                        dir="rtl"
-                        lang="ur"
-                        className="preview-font-urdu w-full font-normal"
-                        style={{
-                          fontSize: '4.15cqw',
-                          lineHeight: 2.15,
-                          color: '#ffe8d8',
-                          textShadow:
-                            '0 0 0.5cqw rgba(0, 0, 0, 0.95), 0 0.15cqw 0.8cqw rgba(0, 0, 0, 0.9), 0 0 1.6cqw rgba(0, 0, 0, 0.7)',
-                        }}
-                      >
-                        {line.urdu}
-                      </p>
-                    )}
-                    {line.bengali && line.bengali.trim() && (
-                      <p
-                        lang="bn"
-                        className="preview-font-bengali w-full font-semibold"
-                        style={{
-                          fontSize: '5.35cqw',
-                          lineHeight: 1.4,
-                          color: '#ffffff',
-                          marginTop: line.urdu && line.urdu.trim() ? '1.2cqw' : '0',
-                          textShadow:
-                            '0 0 0.5cqw rgba(0,0,0,0.95), 0 0.2cqw 0.9cqw rgba(0,0,0,0.9), 0 0 1.8cqw rgba(0,0,0,0.7)',
-                        }}
-                      >
-                        {line.bengali}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-2 text-center opacity-45">
-                    <PencilLine className="w-5 h-5 text-slate-300" />
-                    <p className="text-[11px] font-medium leading-relaxed text-slate-300">
-                      Subtitle preview
-                    </p>
-                    <p className="max-w-[80%] text-[10px] leading-relaxed text-slate-400">
-                      Generate a script or add a line on the right to see it styled here.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Bottom timecode badge */}
-              {lines.length > 0 && hasLine && (
-                <div className="absolute bottom-[2.2cqw] left-1/2 -translate-x-1/2 rounded-full border border-white/10 bg-black/45 px-2.5 py-1 font-mono text-[10px] tracking-wide text-white/70 backdrop-blur-sm">
-                  {fmt(line.start)} — {fmt(line.end)}
+              {/* Captions — independently positioned on the 1080x1920 canvas */}
+              {!hasLine && (
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-[8%] text-center opacity-45">
+                  <PencilLine className="w-5 h-5 text-slate-300" />
+                  <p className="text-[11px] font-medium leading-relaxed text-slate-300">
+                    Subtitle preview
+                  </p>
+                  <p className="max-w-[80%] text-[10px] leading-relaxed text-slate-400">
+                    Generate a script or add a line on the right to see it styled here.
+                  </p>
                 </div>
               )}
+
+              {captionLayers.map(({ lang, text, cfg, geo }) => {
+                const isUrdu = lang === 'urdu'
+                const outline = Math.max(0, cfg.outline_width)
+                const shadow = Math.max(0, cfg.shadow)
+                const fallback = isUrdu
+                  ? "'Noto Naskh Arabic', serif"
+                  : "'Noto Sans Bengali', serif"
+                return (
+                  <div
+                    key={`caption-${lang}`}
+                    className="absolute z-[5] select-none"
+                    title={`Drag ${isUrdu ? 'Urdu' : 'Bangla'} caption to move`}
+                    onPointerDown={(e) => startCaptionDrag(lang, e)}
+                    style={{
+                      left: `${(geo.x / CANVAS_W) * 100}%`,
+                      top: `${(geo.y / CANVAS_H) * 100}%`,
+                      width: `${((geo.halfWidth * 2) / CANVAS_W) * 100}%`,
+                      transform: 'translate(-50%, -50%)',
+                      opacity: Math.min(1, Math.max(0, cfg.opacity)),
+                      cursor: 'grab',
+                      touchAction: 'none',
+                    }}
+                  >
+                    <div
+                      key={`caption-line-${lang}-${activeIndex}`}
+                      className="caption-fade w-full"
+                      lang={isUrdu ? 'ur' : 'bn'}
+                      dir={isUrdu ? 'rtl' : 'ltr'}
+                      style={{
+                        '--fade-ms': `${Math.max(0, cfg.fade_ms)}ms`,
+                        fontFamily: `'${cfg.font}', ${fallback}`,
+                        fontSize: `${Math.max(1, cfg.size) * canvasScale}px`,
+                        lineHeight: fontLineHeight(cfg.font, fonts),
+                        fontWeight: isUrdu ? 400 : 700,
+                        color: cfg.color,
+                        textAlign: 'center',
+                        whiteSpace: 'pre-wrap',
+                        overflowWrap: 'break-word',
+                        paintOrder: 'stroke fill',
+                        WebkitTextStroke:
+                          outline > 0
+                            ? `${outline * 2 * canvasScale}px ${cfg.outline_color}`
+                            : undefined,
+                        filter:
+                          shadow > 0
+                            ? `drop-shadow(${shadow * canvasScale}px ${shadow * canvasScale}px 0 rgba(0,0,0,0.5))`
+                            : undefined,
+                      }}
+                    >
+                      {text}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>

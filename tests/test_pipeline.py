@@ -15,7 +15,7 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 from agent import ReelScript, VerseLine, _call_openai
-from config import get_config
+from config import font_line_height, get_config
 from main import main as cli_main
 from render import build_ffmpeg_command
 from subtitle import build_ass_subtitles, format_ass_time
@@ -66,11 +66,65 @@ class TestPipeline(unittest.TestCase):
             content = ass_path.read_text(encoding="utf-8")
             self.assertIn("PlayResX: 1080", content)
             self.assertIn("PlayResY: 1920", content)
+            self.assertIn("WrapStyle: 1", content)
             self.assertIn(r"\fad(300,300)", content)
             self.assertIn("Style: Secondary,", content)
             self.assertIn("Style: Bengali,", content)
             self.assertIn("রাতের নিস্তব্ধতায়", content)
             self.assertIn("رات کی خاموشی میں", content)
+
+    def test_build_ass_subtitles_caption_controls(self) -> None:
+        cfg = get_config()
+        cfg.subtitle.bengali_font_size = 60
+        cfg.subtitle.bengali_primary_color = "&H0000CCFF"
+        cfg.subtitle.bengali_outline_color = "&H00221100"
+        cfg.subtitle.bengali_outline = 3.5
+        cfg.subtitle.bengali_shadow = 2.5
+        cfg.subtitle.bengali_opacity = 0.5
+        cfg.subtitle.bengali_x = 0.5
+        cfg.subtitle.bengali_y = 0.6
+        cfg.subtitle.bengali_fade_ms = 450
+        cfg.subtitle.secondary_font = "Noto Naskh Arabic"
+        cfg.subtitle.secondary_font_size = 46
+        cfg.subtitle.secondary_opacity = 1.0
+        cfg.subtitle.secondary_x = 0.3
+        cfg.subtitle.secondary_y = 0.4
+        cfg.subtitle.secondary_fade_ms = 250
+        segments = [
+            {
+                "index": 0,
+                "bengali": "রাতের নিস্তব্ধতায়",
+                "urdu": "رات کی خاموشی میں",
+                "start": 0.0,
+                "end": 2.5,
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            ass_path = Path(tmp) / "test.ass"
+            build_ass_subtitles(segments, ass_path, cfg, show_secondary=True)
+            content = ass_path.read_text(encoding="utf-8")
+            ur_size = round(46 * font_line_height(cfg.assets_dir, "Noto Naskh Arabic"))
+            bn_size = round(60 * font_line_height(cfg.assets_dir, "Noto Serif Bengali"))
+            self.assertIn(f"Style: Secondary,Noto Naskh Arabic,{ur_size},", content)
+            self.assertIn(f"Style: Bengali,Noto Serif Bengali,{bn_size},&H0000CCFF", content)
+            self.assertIn("\\fad(250,250)\\alpha&H00&\\an5\\pos(324,768)", content)
+            self.assertIn("\\fad(450,450)\\alpha&H80&\\an5\\pos(540,1152)", content)
+            dialogue_lines = [line for line in content.splitlines() if line.startswith("Dialogue:")]
+            self.assertEqual(len(dialogue_lines), 2)
+            self.assertIn(",306,306,0,,", dialogue_lines[0])
+            self.assertIn("رات کی خاموشی میں", dialogue_lines[0])
+            self.assertIn(",90,90,0,,", dialogue_lines[1])
+            self.assertIn("রাতের নিস্তব্ধতায়", dialogue_lines[1])
+
+            cfg.subtitle.bengali_show = False
+            cfg.subtitle.secondary_show = False
+            hidden_path = Path(tmp) / "hidden.ass"
+            build_ass_subtitles(segments, hidden_path, cfg, show_secondary=True)
+            hidden = hidden_path.read_text(encoding="utf-8")
+            self.assertEqual(
+                len([line for line in hidden.splitlines() if line.startswith("Dialogue:")]),
+                0,
+            )
 
     def test_build_ffmpeg_command_layers(self) -> None:
         cfg = get_config()
@@ -101,6 +155,7 @@ class TestPipeline(unittest.TestCase):
             self.assertIn("afade=t=out", joined)
             self.assertIn("drawtext=text='@TestBrand'", joined)
             self.assertIn("ass='", joined)
+            self.assertIn("fontsdir='", joined)
 
     def test_cli_dry_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

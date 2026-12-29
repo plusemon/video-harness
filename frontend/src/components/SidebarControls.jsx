@@ -17,20 +17,16 @@ import {
   AlertTriangle,
   Wand2,
 } from 'lucide-react'
-
-const bengaliFonts = [
-  'Noto Serif Bengali',
-  'Noto Sans Bengali',
-  'Hind Siliguri',
-  'Baloo Da 2',
-  'SolaimanLipi',
-]
-const urduFonts = [
-  'Noto Nastaliq Urdu',
-  'Noto Naskh Arabic',
-  'Amiri',
-  'Jameel Noori Nastaleeq',
-]
+import {
+  CANVAS_H,
+  CANVAS_W,
+  CAPTION_DEFAULTS,
+  CAPTION_PRESETS,
+  MAX_X,
+  MIN_X,
+  captionConfig,
+  captionGeometry,
+} from '../captions.js'
 const positions = [
   { value: 'top_left', label: 'Top left' },
   { value: 'top_right', label: 'Top right' },
@@ -95,12 +91,16 @@ export default function SidebarControls({
   selected,
   topic,
   assets,
+  fonts = { bengali: [], urdu: [] },
+  captionTab = 'bengali',
   busy = null,
   uploading = null,
   health = null,
   onTopicChange,
   onSettingsChange,
   onSelectedChange,
+  onCaptionTabChange,
+  onCaptionChange,
   onGenerateScript,
   onUpload,
 }) {
@@ -109,6 +109,30 @@ export default function SidebarControls({
   const overlayInput = useRef(null)
 
   const hasLlmKey = health?.has_gemini_key || health?.has_openai_key
+  const activeLang = captionTab === 'urdu' ? 'urdu' : 'bengali'
+  const activeCaption = captionConfig(settings, activeLang)
+  const activeGeo = captionGeometry(activeCaption)
+  const activeFonts = fonts?.[activeLang]?.length
+    ? fonts[activeLang]
+    : [{ name: activeCaption.font, label: activeCaption.font }]
+
+  function setCaption(key, value) {
+    onCaptionChange?.(activeLang, { [key]: value })
+  }
+
+  function setCaptionPosition(xPx, yPx) {
+    const x = Math.min(Math.max(Number(xPx) || 0, MIN_X), MAX_X)
+    const y = Math.min(Math.max(Number(yPx) || 0, 0), CANVAS_H)
+    onCaptionChange?.(activeLang, { x: x / CANVAS_W, y: y / CANVAS_H })
+  }
+
+  function resetCaption() {
+    onCaptionChange?.(activeLang, { ...CAPTION_DEFAULTS[activeLang] })
+  }
+
+  function centerCaption() {
+    onCaptionChange?.(activeLang, { x: 0.5, y: 0.5 })
+  }
 
   function trigger(input) {
     input?.current?.click()
@@ -620,38 +644,68 @@ export default function SidebarControls({
             </select>
           </div>
 
-          <div>
-            <label className="field-label" htmlFor="bnFont">
-              <Type className="inline w-3 h-3 -mt-0.5 mr-1 text-slate-500" />
-              Primary Bengali font
-            </label>
-            <select
-              id="bnFont"
-              value={settings.bengali_font}
-              onChange={(e) => onSettingsChange('bengali_font', e.target.value)}
-              className="field-select"
-            >
-              {bengaliFonts.map((font) => (
-                <option key={font} value={font}>
-                  {font}
-                </option>
-              ))}
-            </select>
+        </section>
+
+        <div className="h-px bg-line-soft"></div>
+
+        {/* Captions */}
+        <section className="space-y-3.5 pb-2">
+          <div className="section-title">
+            <Captions className="w-3.5 h-3.5 text-gold" />
+            <span>Captions</span>
           </div>
 
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-panel-2 p-1">
+            {[
+              ['bengali', 'Bangla'],
+              ['urdu', 'Urdu'],
+            ].map(([lang, label]) => {
+              const isActive = activeLang === lang
+              const shown = settings[`${lang}_show`] !== false
+              return (
+                <button
+                  key={lang}
+                  type="button"
+                  onClick={() => onCaptionTabChange?.(lang)}
+                  className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] font-bold transition ${
+                    isActive
+                      ? 'bg-gold/15 text-gold'
+                      : 'text-slate-400 hover:bg-panel-3 hover:text-slate-200'
+                  }`}
+                >
+                  {label}
+                  {!shown && <span className="text-[9px] font-medium text-slate-500">hidden</span>}
+                </button>
+              )
+            })}
+          </div>
+
+          <label className="flex items-center justify-between rounded-lg border border-line bg-panel-2 px-3 py-2">
+            <span className="text-[11.5px] font-semibold text-slate-300">
+              Show {activeLang === 'urdu' ? 'Urdu' : 'Bangla'} caption
+            </span>
+            <input
+              type="checkbox"
+              checked={activeCaption.show}
+              onChange={(e) => setCaption('show', e.target.checked)}
+              className="h-4 w-4 accent-[#e8b06a]"
+            />
+          </label>
+
           <div>
-            <label className="field-label" htmlFor="urFont">
-              Secondary Urdu font
+            <label className="field-label" htmlFor="capFont">
+              <Type className="inline w-3 h-3 -mt-0.5 mr-1 text-slate-500" />
+              Font (bundled for libass)
             </label>
             <select
-              id="urFont"
-              value={settings.secondary_font}
-              onChange={(e) => onSettingsChange('secondary_font', e.target.value)}
+              id="capFont"
+              value={activeCaption.font}
+              onChange={(e) => setCaption('font', e.target.value)}
               className="field-select"
             >
-              {urduFonts.map((font) => (
-                <option key={font} value={font}>
-                  {font}
+              {activeFonts.map((font) => (
+                <option key={font.name} value={font.name}>
+                  {font.label || font.name}
                 </option>
               ))}
             </select>
@@ -659,24 +713,217 @@ export default function SidebarControls({
 
           <div>
             <div className="flex items-center justify-between">
-              <label className="field-label !mb-0" htmlFor="fadeMs">
-                <Captions className="inline w-3 h-3 -mt-0.5 mr-1 text-slate-500" />
-                Subtitle fade duration
+              <label className="field-label !mb-0" htmlFor="capSize">
+                Size
               </label>
               <span className="font-mono text-[11px] text-gold">
-                {settings.subtitle_fade_ms} ms
+                {Math.round(activeCaption.size)} px
               </span>
             </div>
             <input
-              id="fadeMs"
-              value={settings.subtitle_fade_ms}
-              onChange={(e) => onSettingsChange('subtitle_fade_ms', Number(e.target.value))}
+              id="capSize"
+              value={activeCaption.size}
+              onChange={(e) => setCaption('size', Number(e.target.value))}
+              type="range"
+              min="12"
+              max="160"
+              step="1"
+              className="range mt-2.5"
+              style={fillPct(activeCaption.size, 12, 160)}
+            />
+          </div>
+
+          <div>
+            <label className="field-label">Style presets</label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {CAPTION_PRESETS.map((preset) => (
+                <button
+                  key={preset.name}
+                  type="button"
+                  onClick={() => onCaptionChange?.(activeLang, preset.patch)}
+                  className="rounded-lg border border-line bg-panel-2 px-2 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:border-gold/40 hover:text-gold"
+                >
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="field-label" htmlFor="capColor">
+                Text color
+              </label>
+              <div className="flex items-center gap-2 rounded-lg border border-line bg-[#0a0c11] px-2 py-1.5">
+                <input
+                  id="capColor"
+                  type="color"
+                  value={activeCaption.color}
+                  onChange={(e) => setCaption('color', e.target.value.toUpperCase())}
+                  className="h-6 w-8 cursor-pointer rounded border border-line bg-transparent p-0"
+                />
+                <span className="font-mono text-[10px] text-slate-400">
+                  {activeCaption.color}
+                </span>
+              </div>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="capOutlineColor">
+                Outline color
+              </label>
+              <div className="flex items-center gap-2 rounded-lg border border-line bg-[#0a0c11] px-2 py-1.5">
+                <input
+                  id="capOutlineColor"
+                  type="color"
+                  value={activeCaption.outline_color}
+                  onChange={(e) => setCaption('outline_color', e.target.value.toUpperCase())}
+                  className="h-6 w-8 cursor-pointer rounded border border-line bg-transparent p-0"
+                />
+                <span className="font-mono text-[10px] text-slate-400">
+                  {activeCaption.outline_color}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="field-label !mb-0" htmlFor="capOutline">
+                Outline width
+              </label>
+              <span className="font-mono text-[11px] text-gold">
+                {Number(activeCaption.outline_width).toFixed(1)} px
+              </span>
+            </div>
+            <input
+              id="capOutline"
+              value={activeCaption.outline_width}
+              onChange={(e) => setCaption('outline_width', Number(e.target.value))}
+              type="range"
+              min="0"
+              max="12"
+              step="0.1"
+              className="range mt-2.5"
+              style={fillPct(activeCaption.outline_width, 0, 12)}
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="field-label !mb-0" htmlFor="capShadow">
+                Shadow
+              </label>
+              <span className="font-mono text-[11px] text-gold">
+                {Number(activeCaption.shadow).toFixed(1)} px
+              </span>
+            </div>
+            <input
+              id="capShadow"
+              value={activeCaption.shadow}
+              onChange={(e) => setCaption('shadow', Number(e.target.value))}
+              type="range"
+              min="0"
+              max="12"
+              step="0.1"
+              className="range mt-2.5"
+              style={fillPct(activeCaption.shadow, 0, 12)}
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="field-label !mb-0" htmlFor="capOpacity">
+                Opacity
+              </label>
+              <span className="font-mono text-[11px] text-gold">
+                {Math.round(Number(activeCaption.opacity) * 100)}%
+              </span>
+            </div>
+            <input
+              id="capOpacity"
+              value={activeCaption.opacity}
+              onChange={(e) => setCaption('opacity', Number(e.target.value))}
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              className="range mt-2.5"
+              style={fillPct(activeCaption.opacity, 0, 1)}
+            />
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-line bg-panel-2 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="field-label !mb-0">
+                Position <span className="text-[10px] text-slate-500">(1080×1920)</span>
+              </span>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  className="btn btn-ghost !px-2 !py-1 !text-[10.5px]"
+                  onClick={centerCaption}
+                >
+                  Center
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost !px-2 !py-1 !text-[10.5px]"
+                  onClick={resetCaption}
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex items-center gap-1.5 text-[10.5px] text-slate-500">
+                X
+                <input
+                  type="number"
+                  min={MIN_X}
+                  max={MAX_X}
+                  step="1"
+                  value={Math.round(activeGeo.x)}
+                  onChange={(e) => setCaptionPosition(e.target.value, activeGeo.y)}
+                  className="field-input !px-2 !py-1.5 !text-[11px]"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 text-[10.5px] text-slate-500">
+                Y
+                <input
+                  type="number"
+                  min="0"
+                  max={CANVAS_H}
+                  step="1"
+                  value={Math.round(activeGeo.y)}
+                  onChange={(e) => setCaptionPosition(activeGeo.x, e.target.value)}
+                  className="field-input !px-2 !py-1.5 !text-[11px]"
+                />
+              </label>
+            </div>
+            <p className="text-[10px] leading-relaxed text-slate-500">
+              Drag the caption directly on the preview, or type canvas coordinates above.
+            </p>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="field-label !mb-0" htmlFor="capFade">
+                Fade duration
+              </label>
+              <span className="font-mono text-[11px] text-gold">
+                {activeCaption.fade_ms} ms
+              </span>
+            </div>
+            <input
+              id="capFade"
+              value={activeCaption.fade_ms}
+              onChange={(e) => setCaption('fade_ms', Number(e.target.value))}
               type="range"
               min="0"
               max="1500"
               step="50"
               className="range mt-2.5"
-              style={fillPct(settings.subtitle_fade_ms, 0, 1500)}
+              style={fillPct(activeCaption.fade_ms, 0, 1500)}
             />
           </div>
         </section>

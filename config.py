@@ -3,13 +3,125 @@
 from __future__ import annotations
 
 import os
+import re
+import struct
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
+
+_HEX_COLOR_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
+_ASS_COLOR_RE = re.compile(r"^&H([0-9a-fA-F]{8})$")
+
+
+def hex_to_ass_color(value: str, default: str = "#FFFFFF") -> str:
+    """Convert ``#RRGGBB`` to ASS ``&HAABBGGRR`` (opaque alpha)."""
+    text = (value or "").strip()
+    if _ASS_COLOR_RE.match(text):
+        return f"&H00{text[4:]}"
+    match = _HEX_COLOR_RE.match(text) or _HEX_COLOR_RE.match(default)
+    if not match:
+        return "&H00FFFFFF"
+    rgb = match.group(1).upper()
+    return f"&H00{rgb[4:6]}{rgb[2:4]}{rgb[0:2]}"
+
+
+def ass_to_hex_color(value: str, default: str = "#FFFFFF") -> str:
+    """Convert ASS ``&HAABBGGRR`` to ``#RRGGBB`` for the UI."""
+    match = _ASS_COLOR_RE.match((value or "").strip())
+    if not match:
+        return default
+    bgr = match.group(1)
+    return f"#{bgr[6:8]}{bgr[4:6]}{bgr[2:4]}".upper()
+
+
+# Bundled fonts live in assets/fonts and are passed to libass via fontsdir, so
+# the studio only offers fonts that both the browser and FFmpeg can render.
+FONT_CATALOG: dict[str, list[dict[str, str]]] = {
+    "bengali": [
+        {
+            "name": "Noto Serif Bengali",
+            "label": "Noto Serif Bengali",
+            "regular": "NotoSerifBengali-Regular.ttf",
+            "bold": "NotoSerifBengali-Bold.ttf",
+        },
+        {
+            "name": "Noto Sans Bengali",
+            "label": "Noto Sans Bengali",
+            "regular": "NotoSansBengali-Regular.ttf",
+            "bold": "NotoSansBengali-Bold.ttf",
+        },
+    ],
+    "urdu": [
+        {
+            "name": "Noto Nastaliq Urdu",
+            "label": "Noto Nastaliq Urdu",
+            "regular": "NotoNastaliqUrdu-Regular.ttf",
+            "bold": "NotoNastaliqUrdu-Bold.ttf",
+        },
+        {
+            "name": "Noto Naskh Arabic",
+            "label": "Noto Naskh Arabic",
+            "regular": "NotoNaskhArabic-Regular.ttf",
+            "bold": "NotoNaskhArabic-Bold.ttf",
+        },
+        {
+            "name": "Noto Kufi Arabic",
+            "label": "Noto Kufi Arabic",
+            "regular": "NotoKufiArabic-Regular.ttf",
+            "bold": "NotoKufiArabic-Bold.ttf",
+        },
+        {
+            "name": "Noto Sans Arabic",
+            "label": "Noto Sans Arabic",
+            "regular": "NotoSansArabic-Regular.ttf",
+            "bold": "NotoSansArabic-Bold.ttf",
+        },
+    ],
+}
+
+
+@lru_cache(maxsize=32)
+def _ttf_line_height_ratio(path_text: str) -> float:
+    """Return the font's natural line height as a multiple of its em size.
+
+    libass interprets ASS ``Fontsize`` as the font's full line height, while
+    browsers interpret CSS ``font-size`` as the em size. Scaling the ASS size
+    by this ratio makes the rendered video match the live CSS preview.
+    """
+    try:
+        data = Path(path_text).read_bytes()
+        num_tables = struct.unpack(">H", data[4:6])[0]
+        tables: dict[str, int] = {}
+        for i in range(num_tables):
+            off = 12 + i * 16
+            tag = data[off : off + 4].decode("latin1")
+            offset = struct.unpack(">I", data[off + 8 : off + 12])[0]
+            tables[tag] = offset
+        units_per_em = struct.unpack(">H", data[tables["head"] + 18 : tables["head"] + 20])[0]
+        ascender, descender = struct.unpack(
+            ">hh", data[tables["hhea"] + 4 : tables["hhea"] + 8]
+        )
+        ratio = (ascender - descender) / float(units_per_em or 1000)
+        return ratio if 0.5 <= ratio <= 4.0 else 1.4
+    except Exception:  # noqa: BLE001
+        return 1.4
+
+
+def font_line_height(assets_dir: Path, font_name: str, default: float = 1.4) -> float:
+    """Return the line-height ratio for a bundled font, or a safe default."""
+    wanted = (font_name or "").strip().lower()
+    for entries in FONT_CATALOG.values():
+        for entry in entries:
+            if entry["name"].lower() == wanted:
+                font_path = assets_dir / "fonts" / entry["regular"]
+                if font_path.is_file():
+                    return _ttf_line_height_ratio(str(font_path))
+    return default
 
 
 @dataclass
@@ -60,6 +172,20 @@ class SubtitleConfig:
     center_y_offset_px: int = 0
     horizontal_margin: int = 90
 
+    # Per-caption controls. Positions are normalised (0..1) on the 1080x1920
+    # canvas; font sizes are in reference canvas pixels (1080px wide).
+    bengali_show: bool = True
+    bengali_opacity: float = 1.0
+    bengali_x: float = 0.5
+    bengali_y: float = 0.5224
+    bengali_fade_ms: int = 300
+
+    secondary_show: bool = True
+    secondary_opacity: float = 1.0
+    secondary_x: float = 0.5
+    secondary_y: float = 0.4776
+    secondary_fade_ms: int = 300
+
 
 @dataclass
 class AudioConfig:
@@ -91,7 +217,7 @@ class WatermarkConfig:
     """Subtle corner watermark settings."""
 
     text: str = field(default_factory=lambda: os.getenv("BRAND_NAME", "@plusemon"))
-    font: str = "Noto Sans Bengali"
+    font: str = "DejaVu Sans"
     font_size: int = 32
     opacity: float = 0.45
     margin_x: int = 48

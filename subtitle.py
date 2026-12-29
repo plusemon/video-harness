@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from config import AppConfig
+from config import AppConfig, font_line_height
 
 
 def format_ass_time(seconds: float) -> str:
@@ -40,6 +40,38 @@ def _escape_ass_text(text: str) -> str:
     )
 
 
+MIN_WRAP_HALF_WIDTH = 100
+
+
+def _caption_geometry(
+    x: float,
+    y: float,
+    width: int,
+    height: int,
+    safe_margin: int,
+) -> tuple[int, int, int]:
+    """Return canvas-pixel anchor (x, y) and per-event ASS wrap margin.
+
+    The event margin keeps wrapped lines inside the horizontal safe margins even
+    when the caption is dragged away from the centre.
+    """
+    min_x = safe_margin + MIN_WRAP_HALF_WIDTH
+    max_x = width - safe_margin - MIN_WRAP_HALF_WIDTH
+    x_px = int(round(min(max(float(x) * width, min_x), max_x)))
+    y_px = int(round(min(max(float(y) * height, 0.0), float(height))))
+    half_width = max(
+        MIN_WRAP_HALF_WIDTH,
+        min(x_px - safe_margin, width - safe_margin - x_px),
+    )
+    margin = max(0, int(round((width / 2.0) - half_width)))
+    return x_px, y_px, margin
+
+
+def _alpha_tag(opacity: float) -> str:
+    alpha = int(round((1.0 - min(max(float(opacity), 0.0), 1.0)) * 255))
+    return rf"\alpha&H{alpha:02X}&"
+
+
 def build_ass_subtitles(
     segments: list[dict[str, Any]],
     output_path: Path,
@@ -50,17 +82,33 @@ def build_ass_subtitles(
     v = config.video
     s = config.subtitle
 
-    center_x = v.width // 2
-    center_y = (v.height // 2) + s.center_y_offset_px
-    top_y = center_y - (s.line_gap_px // 2)
-    bottom_y = center_y + (s.line_gap_px // 2)
+    bn_x, bn_y, bn_margin = _caption_geometry(
+        s.bengali_x, s.bengali_y, v.width, v.height, s.horizontal_margin
+    )
+    ur_x, ur_y, ur_margin = _caption_geometry(
+        s.secondary_x, s.secondary_y, v.width, v.height, s.horizontal_margin
+    )
+    bn_fade = max(0, int(s.bengali_fade_ms))
+    ur_fade = max(0, int(s.secondary_fade_ms))
+
+    # libass treats Fontsize as the font's full line height, whereas the UI and
+    # browser preview use em pixels. Compensate so both render the same size.
+    bn_font_size = int(
+        round(s.bengali_font_size * font_line_height(config.assets_dir, s.bengali_font))
+    )
+    ur_font_size = int(
+        round(
+            s.secondary_font_size
+            * font_line_height(config.assets_dir, s.secondary_font)
+        )
+    )
 
     header = (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
         f"PlayResX: {v.width}\n"
         f"PlayResY: {v.height}\n"
-        "WrapStyle: 0\n"
+        "WrapStyle: 1\n"
         "ScaledBorderAndShadow: yes\n"
         "\n"
         "[V4+ Styles]\n"
@@ -68,12 +116,12 @@ def build_ass_subtitles(
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
         "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Secondary,{s.secondary_font},{s.secondary_font_size},"
+        f"Style: Secondary,{s.secondary_font},{ur_font_size},"
         f"{s.secondary_primary_color},&H000000FF,{s.secondary_outline_color},"
         f"{s.secondary_back_color},{s.secondary_bold},0,0,0,100,100,0,0,1,"
         f"{s.secondary_outline},{s.secondary_shadow},5,"
         f"{s.horizontal_margin},{s.horizontal_margin},0,1\n"
-        f"Style: Bengali,{s.bengali_font},{s.bengali_font_size},"
+        f"Style: Bengali,{s.bengali_font},{bn_font_size},"
         f"{s.bengali_primary_color},&H000000FF,{s.bengali_outline_color},"
         f"{s.bengali_back_color},{s.bengali_bold},0,0,0,100,100,0,0,1,"
         f"{s.bengali_outline},{s.bengali_shadow},5,"
@@ -84,7 +132,8 @@ def build_ass_subtitles(
     )
 
     events: list[str] = []
-    fade_tag = rf"\fad({s.fade_in_ms},{s.fade_out_ms})"
+    show_urdu = show_secondary and s.secondary_show
+    show_bengali = s.bengali_show
 
     for seg in segments:
         start_ts = format_ass_time(float(seg["start"]))
@@ -92,19 +141,22 @@ def build_ass_subtitles(
         bengali_text = _escape_ass_text(str(seg.get("bengali", "")))
         urdu_text = _escape_ass_text(str(seg.get("urdu", "")))
 
-        if show_secondary and urdu_text:
+        if show_urdu and urdu_text:
+            ur_fade_tag = rf"\fad({ur_fade},{ur_fade})"
             events.append(
-                f"Dialogue: 0,{start_ts},{end_ts},Secondary,,0,0,0,,"
-                rf"{{{fade_tag}\an5\pos({center_x},{top_y})}}{urdu_text}"
+                f"Dialogue: 0,{start_ts},{end_ts},Secondary,,"
+                f"{ur_margin},{ur_margin},0,,"
+                rf"{{{ur_fade_tag}{_alpha_tag(s.secondary_opacity)}"
+                rf"\an5\pos({ur_x},{ur_y})}}{urdu_text}"
             )
-            bn_y = bottom_y
-        else:
-            bn_y = center_y
 
-        if bengali_text:
+        if show_bengali and bengali_text:
+            bn_fade_tag = rf"\fad({bn_fade},{bn_fade})"
             events.append(
-                f"Dialogue: 1,{start_ts},{end_ts},Bengali,,0,0,0,,"
-                rf"{{{fade_tag}\an5\pos({center_x},{bn_y})}}{bengali_text}"
+                f"Dialogue: 1,{start_ts},{end_ts},Bengali,,"
+                f"{bn_margin},{bn_margin},0,,"
+                rf"{{{bn_fade_tag}{_alpha_tag(s.bengali_opacity)}"
+                rf"\an5\pos({bn_x},{bn_y})}}{bengali_text}"
             )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)

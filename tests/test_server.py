@@ -18,6 +18,7 @@ from server import (
     LineInput,
     Settings,
     _apply_settings,
+    _available_fonts,
     _lines_payload,
     _resolve_asset,
     _safe_asset_name,
@@ -49,6 +50,83 @@ class TestServerHelpers(unittest.TestCase):
         self.assertEqual(cfg.subtitle.secondary_font, "Amiri")
         self.assertEqual(cfg.subtitle.fade_in_ms, 450)
         self.assertEqual(cfg.subtitle.fade_out_ms, 450)
+
+    def test_caption_settings_map_separately(self) -> None:
+        cfg = AppConfig()
+        s = Settings(
+            bengali_show=False,
+            bengali_font="Noto Sans Bengali",
+            bengali_size=64,
+            bengali_color="#FFCC00",
+            bengali_outline_color="#001122",
+            bengali_outline_width=3.5,
+            bengali_shadow=2.5,
+            bengali_opacity=0.8,
+            bengali_x=0.2,
+            bengali_y=0.6,
+            bengali_fade_ms=450,
+            urdu_show=True,
+            urdu_font="Noto Naskh Arabic",
+            urdu_size=46,
+            urdu_color="#FFFFFF",
+            urdu_outline_color="#112233",
+            urdu_outline_width=1.5,
+            urdu_shadow=1.0,
+            urdu_opacity=0.9,
+            urdu_x=0.8,
+            urdu_y=0.4,
+            urdu_fade_ms=250,
+        )
+        _apply_settings(cfg, s)
+        sub = cfg.subtitle
+        self.assertFalse(sub.bengali_show)
+        self.assertEqual(sub.bengali_font, "Noto Sans Bengali")
+        self.assertEqual(sub.bengali_font_size, 64)
+        self.assertEqual(sub.bengali_primary_color, "&H0000CCFF")
+        self.assertEqual(sub.bengali_outline_color, "&H00221100")
+        self.assertEqual(sub.bengali_outline, 3.5)
+        self.assertEqual(sub.bengali_shadow, 2.5)
+        self.assertAlmostEqual(sub.bengali_opacity, 0.8)
+        self.assertAlmostEqual(sub.bengali_x, 0.2)
+        self.assertAlmostEqual(sub.bengali_y, 0.6)
+        self.assertEqual(sub.bengali_fade_ms, 450)
+        self.assertTrue(sub.secondary_show)
+        self.assertEqual(sub.secondary_font, "Noto Naskh Arabic")
+        self.assertEqual(sub.secondary_font_size, 46)
+        self.assertEqual(sub.secondary_primary_color, "&H00FFFFFF")
+        self.assertEqual(sub.secondary_outline_color, "&H00332211")
+        self.assertEqual(sub.secondary_outline, 1.5)
+        self.assertEqual(sub.secondary_shadow, 1.0)
+        self.assertAlmostEqual(sub.secondary_opacity, 0.9)
+        self.assertAlmostEqual(sub.secondary_x, 0.8)
+        self.assertAlmostEqual(sub.secondary_y, 0.4)
+        self.assertEqual(sub.secondary_fade_ms, 250)
+
+    def test_legacy_settings_still_apply(self) -> None:
+        cfg = AppConfig()
+        _apply_settings(
+            cfg,
+            Settings(
+                secondary_font="Noto Naskh Arabic",
+                subtitle_fade_ms=600,
+            ),
+        )
+        self.assertEqual(cfg.subtitle.secondary_font, "Noto Naskh Arabic")
+        self.assertEqual(cfg.subtitle.bengali_fade_ms, 600)
+        self.assertEqual(cfg.subtitle.secondary_fade_ms, 600)
+
+    def test_bundled_fonts_are_listed(self) -> None:
+        cfg = AppConfig()
+        fonts = _available_fonts(cfg)
+        bengali = {f["name"] for f in fonts["bengali"]}
+        urdu = {f["name"] for f in fonts["urdu"]}
+        self.assertIn("Noto Serif Bengali", bengali)
+        self.assertIn("Noto Nastaliq Urdu", urdu)
+        for lang in ("bengali", "urdu"):
+            for font in fonts[lang]:
+                self.assertTrue((cfg.assets_dir / "fonts" / Path(font["regular_url"]).name).is_file())
+                self.assertGreater(font["line_height"], 0.5)
+                self.assertLess(font["line_height"], 4.0)
 
     def test_safe_asset_name_validation(self) -> None:
         self.assertEqual(

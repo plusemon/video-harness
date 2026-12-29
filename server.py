@@ -31,7 +31,14 @@ from audio import (
     strip_speech_tags,
     synthesize_voiceover,
 )
-from config import AppConfig, get_config
+from config import (
+    FONT_CATALOG,
+    AppConfig,
+    ass_to_hex_color,
+    font_line_height,
+    get_config,
+    hex_to_ass_color,
+)
 from render import render_video
 from subtitle import build_ass_subtitles
 
@@ -46,6 +53,8 @@ OVERLAY_EXTS = (".mp4", ".webm", ".mov")
 WATERMARK_POSITIONS = {"top_left", "top_right", "bottom_left", "bottom_right"}
 TTS_ENGINES = {"edge-tts", "elevenlabs", "gemini-tts"}
 LLM_PROVIDERS = {"auto", "gemini", "openai"}
+
+
 
 app = FastAPI(title="Video Harness Studio", version="1.0.0")
 
@@ -82,10 +91,36 @@ class Settings(BaseModel):
     watermark_position: Literal["top_left", "top_right", "bottom_left", "bottom_right"] = (
         "bottom_right"
     )
+    # Legacy flat settings kept so old run.json files still load.
     bengali_font: str = "Noto Serif Bengali"
     secondary_font: str = "Noto Nastaliq Urdu"
     subtitle_fade_ms: int = Field(default=300, ge=0, le=2000)
     subtitle_fade_out_ms: int | None = None
+
+    # Bangla caption controls
+    bengali_show: bool = True
+    bengali_size: float = Field(default=58, ge=8, le=300)
+    bengali_color: str = "#FFFFFF"
+    bengali_outline_color: str = "#000000"
+    bengali_outline_width: float = Field(default=2.5, ge=0, le=30)
+    bengali_shadow: float = Field(default=2.0, ge=0, le=30)
+    bengali_opacity: float = Field(default=1.0, ge=0, le=1)
+    bengali_x: float = Field(default=0.5, ge=0, le=1)
+    bengali_y: float = Field(default=0.5224, ge=0, le=1)
+    bengali_fade_ms: int = Field(default=300, ge=0, le=2000)
+
+    # Urdu caption controls
+    urdu_show: bool = True
+    urdu_font: str = "Noto Nastaliq Urdu"
+    urdu_size: float = Field(default=44, ge=8, le=300)
+    urdu_color: str = "#FFE8D8"
+    urdu_outline_color: str = "#000000"
+    urdu_outline_width: float = Field(default=2.0, ge=0, le=30)
+    urdu_shadow: float = Field(default=1.5, ge=0, le=30)
+    urdu_opacity: float = Field(default=1.0, ge=0, le=1)
+    urdu_x: float = Field(default=0.5, ge=0, le=1)
+    urdu_y: float = Field(default=0.4776, ge=0, le=1)
+    urdu_fade_ms: int = Field(default=300, ge=0, le=2000)
 
 
 class LineInput(BaseModel):
@@ -236,23 +271,52 @@ def _list_assets(cfg: AppConfig) -> dict[str, list[dict[str, Any]]]:
 
 def _apply_settings(cfg: AppConfig, s: Settings) -> None:
     """Mutate an AppConfig with values coming from the GUI."""
+    sub = cfg.subtitle
+    fields = s.model_fields_set
     cfg.audio.voice_volume = float(s.voice_volume)
     cfg.audio.bgm_volume = float(s.bgm_volume)
     cfg.audio.bgm_fade_out_sec = float(s.bgm_fade_out_sec)
     if s.watermark_position in WATERMARK_POSITIONS:
         cfg.watermark.position = s.watermark_position
     cfg.watermark.text = (s.watermark_text or "").strip()
-    if s.bengali_font.strip():
-        cfg.subtitle.bengali_font = s.bengali_font.strip()
-    if s.secondary_font.strip():
-        cfg.subtitle.secondary_font = s.secondary_font.strip()
     if s.tts_model.strip():
         cfg.audio.gemini_tts_model = s.tts_model.strip()
-    fade = int(s.subtitle_fade_ms)
-    cfg.subtitle.fade_in_ms = fade
+    if s.bengali_font.strip():
+        sub.bengali_font = s.bengali_font.strip()
+    if "urdu_font" in fields and s.urdu_font.strip():
+        sub.secondary_font = s.urdu_font.strip()
+    elif s.secondary_font.strip():
+        sub.secondary_font = s.secondary_font.strip()
+
+    legacy_fade = int(s.subtitle_fade_ms)
+    cfg.subtitle.fade_in_ms = legacy_fade
     cfg.subtitle.fade_out_ms = int(
-        s.subtitle_fade_out_ms if s.subtitle_fade_out_ms is not None else fade
+        s.subtitle_fade_out_ms if s.subtitle_fade_out_ms is not None else legacy_fade
     )
+    bn_fade = int(s.bengali_fade_ms) if "bengali_fade_ms" in fields else legacy_fade
+    ur_fade = int(s.urdu_fade_ms) if "urdu_fade_ms" in fields else legacy_fade
+
+    sub.bengali_show = bool(s.bengali_show)
+    sub.bengali_font_size = int(round(s.bengali_size))
+    sub.bengali_primary_color = hex_to_ass_color(s.bengali_color, "#FFFFFF")
+    sub.bengali_outline_color = hex_to_ass_color(s.bengali_outline_color, "#000000")
+    sub.bengali_outline = float(s.bengali_outline_width)
+    sub.bengali_shadow = float(s.bengali_shadow)
+    sub.bengali_opacity = float(s.bengali_opacity)
+    sub.bengali_x = float(s.bengali_x)
+    sub.bengali_y = float(s.bengali_y)
+    sub.bengali_fade_ms = max(0, bn_fade)
+
+    sub.secondary_show = bool(s.urdu_show)
+    sub.secondary_font_size = int(round(s.urdu_size))
+    sub.secondary_primary_color = hex_to_ass_color(s.urdu_color, "#FFE8D8")
+    sub.secondary_outline_color = hex_to_ass_color(s.urdu_outline_color, "#000000")
+    sub.secondary_outline = float(s.urdu_outline_width)
+    sub.secondary_shadow = float(s.urdu_shadow)
+    sub.secondary_opacity = float(s.urdu_opacity)
+    sub.secondary_x = float(s.urdu_x)
+    sub.secondary_y = float(s.urdu_y)
+    sub.secondary_fade_ms = max(0, ur_fade)
 
 
 def _verse_lines(lines: list[LineInput]) -> list[VerseLine]:
@@ -368,6 +432,75 @@ def _save_run_meta(run_dir: Path, meta: dict[str, Any]) -> None:
     _write_json(run_dir / "run.json", meta)
 
 
+def _default_settings(cfg: AppConfig) -> Settings:
+    """Build the UI defaults from the active AppConfig."""
+    sub = cfg.subtitle
+    return Settings(
+        voice_volume=cfg.audio.voice_volume,
+        bgm_volume=cfg.audio.bgm_volume,
+        bgm_fade_out_sec=cfg.audio.bgm_fade_out_sec,
+        watermark_text=cfg.watermark.text,
+        watermark_position=(
+            cfg.watermark.position
+            if cfg.watermark.position in WATERMARK_POSITIONS
+            else "bottom_right"
+        ),
+        tts_model=cfg.audio.gemini_tts_model,
+        bengali_font=sub.bengali_font,
+        secondary_font=sub.secondary_font,
+        subtitle_fade_ms=sub.fade_in_ms,
+        bengali_show=sub.bengali_show,
+        bengali_size=sub.bengali_font_size,
+        bengali_color=ass_to_hex_color(sub.bengali_primary_color, "#FFFFFF"),
+        bengali_outline_color=ass_to_hex_color(sub.bengali_outline_color, "#000000"),
+        bengali_outline_width=sub.bengali_outline,
+        bengali_shadow=sub.bengali_shadow,
+        bengali_opacity=sub.bengali_opacity,
+        bengali_x=sub.bengali_x,
+        bengali_y=sub.bengali_y,
+        bengali_fade_ms=sub.bengali_fade_ms,
+        urdu_font=sub.secondary_font,
+        urdu_show=sub.secondary_show,
+        urdu_size=sub.secondary_font_size,
+        urdu_color=ass_to_hex_color(sub.secondary_primary_color, "#FFE8D8"),
+        urdu_outline_color=ass_to_hex_color(sub.secondary_outline_color, "#000000"),
+        urdu_outline_width=sub.secondary_outline,
+        urdu_shadow=sub.secondary_shadow,
+        urdu_opacity=sub.secondary_opacity,
+        urdu_x=sub.secondary_x,
+        urdu_y=sub.secondary_y,
+        urdu_fade_ms=sub.secondary_fade_ms,
+    )
+
+
+def _available_fonts(cfg: AppConfig) -> dict[str, list[dict[str, Any]]]:
+    """Only list fonts whose bundled files exist for libass/browser use."""
+    fonts_dir = cfg.assets_dir / "fonts"
+    result: dict[str, list[dict[str, Any]]] = {}
+    for lang, entries in FONT_CATALOG.items():
+        items: list[dict[str, Any]] = []
+        for entry in entries:
+            regular = fonts_dir / entry["regular"]
+            if not regular.is_file():
+                continue
+            bold = fonts_dir / entry["bold"]
+            items.append(
+                {
+                    "name": entry["name"],
+                    "label": entry.get("label", entry["name"]),
+                    "regular_url": f"/assets/fonts/{entry['regular']}",
+                    "bold_url": (
+                        f"/assets/fonts/{entry['bold']}" if bold.is_file() else None
+                    ),
+                    "line_height": round(
+                        font_line_height(cfg.assets_dir, entry["name"]), 4
+                    ),
+                }
+            )
+        result[lang] = items
+    return result
+
+
 def _run_public(run_id: str, meta: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     """Build the API representation of a run."""
     audio_path = run_dir / "voiceover.mp3"
@@ -399,23 +532,10 @@ def _run_public(run_id: str, meta: dict[str, Any], run_dir: Path) -> dict[str, A
 
 
 @app.get("/api/health")
+@app.get("/health")
 def health() -> dict[str, Any]:
     cfg = get_config()
-    defaults = Settings(
-        voice_volume=cfg.audio.voice_volume,
-        bgm_volume=cfg.audio.bgm_volume,
-        bgm_fade_out_sec=cfg.audio.bgm_fade_out_sec,
-        watermark_text=cfg.watermark.text,
-        watermark_position=(
-            cfg.watermark.position
-            if cfg.watermark.position in WATERMARK_POSITIONS
-            else "bottom_right"
-        ),
-        bengali_font=cfg.subtitle.bengali_font,
-        secondary_font=cfg.subtitle.secondary_font,
-        subtitle_fade_ms=cfg.subtitle.fade_in_ms,
-        tts_model=cfg.audio.gemini_tts_model,
-    )
+    defaults = _default_settings(cfg)
     return {
         "status": "ok",
         "has_gemini_key": bool(cfg.gemini_api_key),
@@ -427,6 +547,12 @@ def health() -> dict[str, Any]:
         "quota": quota_snapshot(cfg),
         "defaults": defaults.model_dump(),
     }
+
+
+@app.get("/api/fonts")
+def api_fonts() -> dict[str, list[dict[str, Any]]]:
+    cfg = get_config()
+    return _available_fonts(cfg)
 
 
 @app.post("/api/script/generate")
