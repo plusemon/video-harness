@@ -9,6 +9,7 @@ import {
   Languages,
   FileText,
   Sparkles,
+  Mic2,
 } from 'lucide-react'
 
 export default function ScriptEditor({
@@ -31,6 +32,7 @@ export default function ScriptEditor({
       {
         bengali: '',
         urdu: '',
+        style: '',
         start: Math.round(start * 10) / 10,
         end: Math.round((start + 2.5) * 10) / 10,
       },
@@ -264,6 +266,27 @@ export default function ScriptEditor({
                   placeholder="اردو ترجمہ لکھیں…"
                   onClick={(e) => e.stopPropagation()}
                 ></textarea>
+              </div>
+
+              <div>
+                <label
+                  className="mb-1 flex items-center justify-between text-[9.5px] font-bold uppercase tracking-[0.12em] text-slate-500"
+                  htmlFor={`style-${i}`}
+                >
+                  <span className="flex items-center gap-1">
+                    <Mic2 className="w-2.5 h-2.5" /> Delivery style (Gemini TTS)
+                  </span>
+                </label>
+                <input
+                  id={`style-${i}`}
+                  value={line.style || ''}
+                  onChange={(e) => updateLine(i, { style: e.target.value })}
+                  type="text"
+                  dir="ltr"
+                  className="line-textarea !min-h-0 !py-2 font-mono text-[11.5px]"
+                  placeholder="e.g. warm, slow storytelling — leave empty for plain TTS"
+                  onClick={(e) => e.stopPropagation()}
+                />
               </div>
             </div>
           </article>

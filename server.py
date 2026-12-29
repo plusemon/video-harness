@@ -23,9 +23,12 @@ from pydantic import BaseModel, Field
 
 from agent import ReelScript, VerseLine, generate_script
 from audio import (
+    GEMINI_TTS_MODELS,
     extract_timestamps,
     get_audio_duration,
+    quota_snapshot,
     save_timestamps_json,
+    strip_speech_tags,
     synthesize_voiceover,
 )
 from config import AppConfig, get_config
@@ -41,7 +44,7 @@ MUSIC_EXTS = (".mp3",)
 OVERLAY_EXTS = (".mp4", ".webm", ".mov")
 
 WATERMARK_POSITIONS = {"top_left", "top_right", "bottom_left", "bottom_right"}
-TTS_ENGINES = {"edge-tts", "elevenlabs"}
+TTS_ENGINES = {"edge-tts", "elevenlabs", "gemini-tts"}
 LLM_PROVIDERS = {"auto", "gemini", "openai"}
 
 app = FastAPI(title="Video Harness Studio", version="1.0.0")
@@ -69,7 +72,8 @@ class Settings(BaseModel):
     """All tunable settings coming from the studio UI."""
 
     provider: Literal["auto", "gemini", "openai"] = "auto"
-    tts_engine: Literal["edge-tts", "elevenlabs"] = "edge-tts"
+    tts_engine: Literal["edge-tts", "elevenlabs", "gemini-tts"] = "edge-tts"
+    tts_model: str = "gemini-3.8-flash-tts"
     voice: str = ""
     voice_volume: float = Field(default=1.0, ge=0.0, le=3.0)
     bgm_volume: float = Field(default=0.15, ge=0.0, le=2.0)
@@ -87,6 +91,7 @@ class Settings(BaseModel):
 class LineInput(BaseModel):
     bengali: str = ""
     urdu: str = ""
+    style: str = ""
     start: float | None = None
     end: float | None = None
 
@@ -104,7 +109,9 @@ class AudioGenerateRequest(BaseModel):
     title: str = ""
     lines: list[LineInput] = Field(min_length=1)
     settings: Settings = Field(default_factory=Settings)
-    align: Literal["auto", "stable-ts", "whisper", "edge-boundaries", "proportional"] = "auto"
+    align: Literal[
+        "auto", "stable-ts", "whisper", "edge-boundaries", "silencedetect", "proportional"
+    ] = "auto"
 
 
 class RenderRequest(BaseModel):
@@ -239,6 +246,8 @@ def _apply_settings(cfg: AppConfig, s: Settings) -> None:
         cfg.subtitle.bengali_font = s.bengali_font.strip()
     if s.secondary_font.strip():
         cfg.subtitle.secondary_font = s.secondary_font.strip()
+    if s.tts_model.strip():
+        cfg.audio.gemini_tts_model = s.tts_model.strip()
     fade = int(s.subtitle_fade_ms)
     cfg.subtitle.fade_in_ms = fade
     cfg.subtitle.fade_out_ms = int(
@@ -254,7 +263,13 @@ def _verse_lines(lines: list[LineInput]) -> list[VerseLine]:
             raise HTTPException(
                 status_code=400, detail=f"Line {i + 1}: Bengali text is required."
             )
-        verses.append(VerseLine(bengali=bengali, urdu=line.urdu.strip()))
+        verses.append(
+            VerseLine(
+                bengali=bengali,
+                urdu=line.urdu.strip(),
+                style=(line.style or "").strip(),
+            )
+        )
     if not verses:
         raise HTTPException(status_code=400, detail="At least one script line is required.")
     return verses
@@ -266,6 +281,7 @@ def _lines_payload(lines: list[LineInput]) -> list[dict[str, Any]]:
         item: dict[str, Any] = {
             "bengali": line.bengali.strip(),
             "urdu": line.urdu.strip(),
+            "style": (line.style or "").strip(),
         }
         if line.start is not None:
             item["start"] = float(line.start)
@@ -288,6 +304,7 @@ def _segments_from_lines(
             if not bengali and i < len(lines):
                 bengali = lines[i].bengali.strip()
                 urdu = urdu or lines[i].urdu.strip()
+            bengali = strip_speech_tags(bengali)
             start = float(seg.get("start", 0.0))
             end = float(seg.get("end", start + 1.0))
             if end <= start:
@@ -304,7 +321,7 @@ def _segments_from_lines(
                 )
     else:
         for line in lines:
-            bengali = line.bengali.strip()
+            bengali = strip_speech_tags(line.bengali)
             if not bengali:
                 continue
             start = float(line.start or 0.0)
@@ -397,6 +414,7 @@ def health() -> dict[str, Any]:
         bengali_font=cfg.subtitle.bengali_font,
         secondary_font=cfg.subtitle.secondary_font,
         subtitle_fade_ms=cfg.subtitle.fade_in_ms,
+        tts_model=cfg.audio.gemini_tts_model,
     )
     return {
         "status": "ok",
@@ -404,6 +422,9 @@ def health() -> dict[str, Any]:
         "has_openai_key": bool(cfg.openai_api_key),
         "has_elevenlabs_key": bool(cfg.elevenlabs_api_key),
         "ffmpeg": shutil.which("ffmpeg") is not None,
+        "gemini_tts_models": list(GEMINI_TTS_MODELS),
+        "gemini_tts_voice": cfg.audio.gemini_tts_voice,
+        "quota": quota_snapshot(cfg),
         "defaults": defaults.model_dump(),
     }
 
@@ -526,12 +547,14 @@ def api_generate_audio(payload: AudioGenerateRequest) -> dict[str, Any]:
             voice=(payload.settings.voice or "").strip() or None,
         )
         duration = get_audio_duration(voiceover_path)
+        timing_warnings: list[str] = []
         segments = extract_timestamps(
             audio_path=voiceover_path,
             lines=verses,
             config=cfg,
             boundaries=boundaries,
             backend=payload.align,
+            warnings=timing_warnings,
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Audio generation failed: {exc}") from exc
@@ -544,6 +567,7 @@ def api_generate_audio(payload: AudioGenerateRequest) -> dict[str, Any]:
         {
             "bengali": verse.bengali,
             "urdu": verse.urdu,
+            "style": verse.style,
             "start": seg.get("start", 0.0),
             "end": seg.get("end", 0.0),
         }
@@ -573,7 +597,7 @@ def api_generate_audio(payload: AudioGenerateRequest) -> dict[str, Any]:
         {
             "topic": meta.get("topic", ""),
             "title": meta.get("title", ""),
-            "lines": [{"bengali": v.bengali, "urdu": v.urdu} for v in verses],
+            "lines": [{"bengali": v.bengali, "urdu": v.urdu, "style": v.style} for v in verses],
             "bg_prompt": (meta.get("script") or {}).get("bg_prompt", ""),
         },
     )
@@ -586,6 +610,8 @@ def api_generate_audio(payload: AudioGenerateRequest) -> dict[str, Any]:
         "lines": lines_data,
         "duration": round(duration, 3),
         "audio_url": public["audio_url"],
+        "quota": quota_snapshot(cfg),
+        "warnings": timing_warnings,
         "run": public,
     }
 

@@ -58,6 +58,28 @@ Copy `.env.example` to `.env` and fill at least one LLM key
 (`GEMINI_API_KEY` or `OPENAI_API_KEY`; optional `OPENAI_BASE_URL` for
 OpenAI-compatible endpoints). ElevenLabs is optional — Edge TTS works free.
 
+### Voiceover engines
+
+- **Edge TTS** (default) — free Bengali neural voice.
+- **ElevenLabs** — needs `ELEVENLABS_API_KEY` (+ `ELEVENLABS_VOICE_ID`).
+- **Gemini TTS** — reuses `GEMINI_API_KEY`; one request per script, one part per
+  line with its own `style` direction. Pick **Final** (`gemini-3.8-flash-tts`,
+  best emotion) or **Draft** (`gemini-3.8-flash-lite-tts`) in the studio.
+
+Gemini's free tier allows **10 requests per day per model**, resetting at
+midnight Pacific. The studio shows today's count for each model and never
+switches models automatically on a 429. Identical scripts are served from
+`output/.cache/tts/` and cost no quota.
+
+### Line timing
+
+`auto` alignment uses Edge sentence boundaries when available, then FFmpeg
+`silencedetect` to split the single audio file at the detected pauses, then
+`stable-ts` or `whisper` if installed, and finally proportional
+character-length timing. Segments are always clamped and non-overlapping; if
+`auto` falls back to proportional timing a warning is logged and shown in the
+studio. `--align silencedetect` (CLI) forces the FFmpeg silence-based splitter.
+
 ## Studio layout
 
 - **Left panel** — topic + LLM provider, background/music/particle pickers and
@@ -65,7 +87,9 @@ OpenAI-compatible endpoints). ElevenLabs is optional — Edge TTS works free.
   Bengali & Urdu fonts, subtitle fade duration.
 - **Center panel** — live 9:16 preview (background, vignette, watermark, styled
   dual-language subtitles for the active line, voiceover scrubber that follows
-  timestamps). After rendering it switches to an HTML5 player with **Download MP4**.
+  timestamps, and the selected background track mixed at the configured BGM
+  volume with the same fade-out as the final render). After rendering it
+  switches to an HTML5 player with **Download MP4**.
 - **Right panel** — editable script cards (Bengali, Urdu, start/end seconds) with
   add / remove / reorder before audio generation or rendering.
 - **Bottom bar** — Generate Script → Generate Audio & Timestamps → Render Final

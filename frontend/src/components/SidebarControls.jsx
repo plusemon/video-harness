@@ -38,6 +38,44 @@ const positions = [
   { value: 'bottom_right', label: 'Bottom right' },
 ]
 
+const geminiModels = [
+  { value: 'gemini-3.8-flash-tts', label: 'Final', hint: 'flash' },
+  { value: 'gemini-3.8-flash-lite-tts', label: 'Draft', hint: 'flash-lite' },
+]
+
+const geminiVoices = [
+  ['Zephyr', 'Bright'],
+  ['Puck', 'Upbeat'],
+  ['Charon', 'Informative'],
+  ['Kore', 'Firm'],
+  ['Fenrir', 'Excitable'],
+  ['Leda', 'Youthful'],
+  ['Orus', 'Firm'],
+  ['Aoede', 'Breezy'],
+  ['Callirrhoe', 'Easy-going'],
+  ['Autonoe', 'Bright'],
+  ['Enceladus', 'Breathy'],
+  ['Iapetus', 'Clear'],
+  ['Umbriel', 'Easy-going'],
+  ['Algieba', 'Smooth'],
+  ['Despina', 'Smooth'],
+  ['Erinome', 'Clear'],
+  ['Algenib', 'Gravelly'],
+  ['Rasalgethi', 'Informative'],
+  ['Laomedeia', 'Upbeat'],
+  ['Achernar', 'Soft'],
+  ['Alnilam', 'Firm'],
+  ['Schedar', 'Even'],
+  ['Gacrux', 'Mature'],
+  ['Pulcherrima', 'Forward'],
+  ['Achird', 'Friendly'],
+  ['Zubenelgenubi', 'Casual'],
+  ['Vindemiatrix', 'Gentle'],
+  ['Sadachbia', 'Lively'],
+  ['Sadaltager', 'Knowledgeable'],
+  ['Sulafat', 'Warm'],
+]
+
 const acceptFor = {
   background: 'image/png,image/jpeg,image/webp',
   music: '.mp3,audio/mpeg',
@@ -80,6 +118,17 @@ export default function SidebarControls({
     const file = event.target.files?.[0]
     if (file) onUpload({ kind, file })
     event.target.value = ''
+  }
+
+  function changeEngine(value) {
+    onSettingsChange('tts_engine', value)
+    const geminiNames = geminiVoices.map(([name]) => name)
+    const current = settings.voice || ''
+    if (value === 'gemini-tts' && current && !geminiNames.includes(current)) {
+      onSettingsChange('voice', '')
+    } else if (value !== 'gemini-tts' && geminiNames.includes(current)) {
+      onSettingsChange('voice', '')
+    }
   }
 
   return (
@@ -368,29 +417,98 @@ export default function SidebarControls({
             <select
               id="tts"
               value={settings.tts_engine}
-              onChange={(e) => onSettingsChange('tts_engine', e.target.value)}
+              onChange={(e) => changeEngine(e.target.value)}
               className="field-select"
             >
               <option value="edge-tts">Edge TTS — free, Bengali neural voice</option>
               <option value="elevenlabs">ElevenLabs — needs API key</option>
+              <option value="gemini-tts">Gemini TTS — emotional, style per line</option>
             </select>
           </div>
 
+          {settings.tts_engine === 'gemini-tts' && (
+            <div className="space-y-2">
+              <label className="field-label !mb-0" htmlFor="ttsModel">
+                Gemini model — free tier 10 requests/day each
+              </label>
+              <div className="grid grid-cols-2 gap-2" id="ttsModel">
+                {geminiModels.map((model) => {
+                  const quota = health?.quota?.models?.[model.value]
+                  const used = quota?.used ?? 0
+                  const limit = health?.quota?.limit ?? 10
+                  const isActive = settings.tts_model === model.value
+                  return (
+                    <button
+                      key={model.value}
+                      type="button"
+                      onClick={() => onSettingsChange('tts_model', model.value)}
+                      className={`rounded-lg border px-2.5 py-2 text-left transition ${
+                        isActive
+                          ? 'border-gold bg-gold/10 text-slate-100'
+                          : 'border-line bg-panel-2 text-slate-400 hover:border-slate-500'
+                      }`}
+                      title={model.value}
+                    >
+                      <span className="block text-[11.5px] font-bold">{model.label}</span>
+                      <span className="block text-[10px] text-slate-500">{model.hint}</span>
+                      <span
+                        className={`mt-1 block font-mono text-[10px] ${
+                          used >= limit ? 'text-red-400' : used >= limit - 2 ? 'text-amber-300' : 'text-slate-500'
+                        }`}
+                      >
+                        today {used}/{limit}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              {health?.quota?.reset_at && (
+                <p className="text-[10.5px] leading-relaxed text-slate-500">
+                  Counts reset at midnight Pacific (
+                  {new Date(health.quota.reset_at).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}{' '}
+                  your time). Cached scripts cost nothing. Nothing switches models automatically on
+                  a 429.
+                </p>
+              )}
+            </div>
+          )}
+
           <div>
             <label className="field-label" htmlFor="voice">
-              Voice override (optional)
+              Voice
             </label>
-            <input
-              id="voice"
-              value={settings.voice}
-              onChange={(e) => onSettingsChange('voice', e.target.value)}
-              className="field-input"
-              placeholder={
-                settings.tts_engine === 'elevenlabs'
-                  ? 'ElevenLabs voice ID (default from .env)'
-                  : 'bn-BD-NabanitaNeural'
-              }
-            />
+            {settings.tts_engine === 'gemini-tts' ? (
+              <select
+                id="voice"
+                value={settings.voice}
+                onChange={(e) => onSettingsChange('voice', e.target.value)}
+                className="field-select"
+              >
+                <option value="">
+                  Default — {health?.gemini_tts_voice || 'Sulafat'}
+                </option>
+                {geminiVoices.map(([name, mood]) => (
+                  <option key={name} value={name}>
+                    {name} — {mood}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id="voice"
+                value={settings.voice}
+                onChange={(e) => onSettingsChange('voice', e.target.value)}
+                className="field-input"
+                placeholder={
+                  settings.tts_engine === 'elevenlabs'
+                    ? 'ElevenLabs voice ID (default from .env)'
+                    : 'bn-BD-NabanitaNeural'
+                }
+              />
+            )}
           </div>
 
           <div>

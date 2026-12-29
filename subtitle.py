@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,8 @@ def format_ass_time(seconds: float) -> str:
 
 
 def _escape_ass_text(text: str) -> str:
-    """Escape characters that conflict with ASS override tags."""
+    """Strip TTS vocal tags and escape characters that conflict with ASS override tags."""
+    text = re.sub(r"<[^>]*>", " ", text or "")
     return (
         text.replace("\\", r"\\")
         .replace("{", r"\{")

@@ -58,6 +58,7 @@ function estimateTimings(rawLines, totalSeconds = null) {
   const list = rawLines.map((l) => ({
     bengali: (l.bengali || '').trim(),
     urdu: (l.urdu || '').trim(),
+    style: (l.style || '').trim(),
   }))
   if (!list.length) return []
   const weights = list.map((l) => Math.max((l.bengali || '').length, 1))
@@ -105,6 +106,7 @@ function runTimeLabel(iso) {
 const initialSettings = {
   provider: 'auto',
   tts_engine: 'edge-tts',
+  tts_model: 'gemini-3.8-flash-tts',
   voice: '',
   voice_volume: 1.0,
   bgm_volume: 0.15,
@@ -179,6 +181,7 @@ export default function App() {
     () => assetUrl('background', selected.background),
     [selected.background],
   )
+  const musicUrl = useMemo(() => assetUrl('music', selected.music), [selected.music])
   const overlayActive = !!selected.overlay
 
   const stageLabel = useMemo(() => {
@@ -288,6 +291,7 @@ export default function App() {
     return lines.map((l) => ({
       bengali: (l.bengali || '').trim(),
       urdu: (l.urdu || '').trim(),
+      style: (l.style || '').trim(),
       start: Number.isFinite(Number(l.start)) ? Number(l.start) : 0,
       end: Number.isFinite(Number(l.end)) ? Number(l.end) : 0,
     }))
@@ -324,6 +328,7 @@ export default function App() {
         (data.lines || []).map((l) => ({
           bengali: l.bengali || '',
           urdu: l.urdu || '',
+          style: l.style || '',
           start: Number(l.start) || 0,
           end: Number(l.end) || 0,
         })),
@@ -332,6 +337,10 @@ export default function App() {
       setAudioUrl(data.audio_url ? `${data.audio_url}&t=${Date.now()}` : null)
       setVideoUrl(null)
       setAudioDuration(data.duration || 0)
+      if (data.quota) {
+        setHealth((prev) => (prev ? { ...prev, quota: data.quota } : prev))
+      }
+      for (const warning of data.warnings || []) pushLog(warning, 'warn')
       pushLog(
         `Voiceover ready — ${Number(data.duration || 0).toFixed(1)}s · timestamps synced`,
         'success',
@@ -437,6 +446,7 @@ export default function App() {
       let mapped = source.map((l) => ({
         bengali: l.bengali || '',
         urdu: l.urdu || '',
+        style: l.style || '',
         start: l.start,
         end: l.end,
       }))
@@ -444,6 +454,7 @@ export default function App() {
         mapped = r.segments.map((s, i) => ({
           bengali: s.bengali ?? mapped[i]?.bengali ?? '',
           urdu: s.urdu ?? mapped[i]?.urdu ?? '',
+          style: mapped[i]?.style ?? '',
           start: Number(s.start) || 0,
           end: Number(s.end) || 0,
         }))
@@ -727,6 +738,9 @@ export default function App() {
             lines={lines}
             audioUrl={audioUrl}
             audioDuration={audioDuration}
+            musicUrl={musicUrl}
+            bgmVolume={settings.bgm_volume}
+            bgmFadeOutSec={settings.bgm_fade_out_sec}
             videoUrl={videoUrl}
           />
         </div>

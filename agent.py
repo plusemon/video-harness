@@ -21,6 +21,13 @@ class VerseLine(BaseModel):
         default="",
         description="Parallel emotional translation in Urdu (or secondary language).",
     )
+    style: str = Field(
+        default="",
+        description=(
+            "Short English delivery direction for the voice actor, e.g. "
+            "'warm, slow storytelling' or 'tender and tearful'. Empty means plain TTS."
+        ),
+    )
 
 
 class ReelScript(BaseModel):
@@ -47,6 +54,13 @@ def _build_prompt(topic: str, secondary_lang: str) -> str:
         f"Write 6 to 8 short, deeply emotional, rhythmic Bengali poetry/quote lines "
         f"suitable for a 9:16 vertical aesthetic Reel.\n"
         f"{secondary_instruction}\n"
+        f"For every line also fill the `style` field with a short English delivery "
+        f"direction (2-6 words) that fits that specific line's emotion, for example: "
+        f"warm storytelling, playful teasing, tender and tearful, quiet anger, "
+        f"breathless hope, intimate whisper.\n"
+        f"Only when a line truly needs a non-speech vocal moment, add one Gemini inline "
+        f"tag inside that line's `bengali` text: <laugh>, <sigh>, <short pause> or <breath>. "
+        f"Most lines should have no tag at all. Tags are stripped from subtitles.\n"
         f"Also generate a short `title` and a vivid `bg_prompt` describing a moody, "
         f"cinematic, minimalist vertical background image (no text in image).\n"
         f"Return strictly valid JSON matching the requested schema."

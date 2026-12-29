@@ -18,9 +18,11 @@ from server import (
     LineInput,
     Settings,
     _apply_settings,
+    _lines_payload,
     _resolve_asset,
     _safe_asset_name,
     _segments_from_lines,
+    _verse_lines,
 )
 
 
@@ -103,6 +105,31 @@ class TestServerHelpers(unittest.TestCase):
 
         with self.assertRaises(HTTPException):
             _segments_from_lines([], [])
+
+
+    def test_style_and_gemini_model_flow_through(self) -> None:
+        cfg = AppConfig()
+        _apply_settings(
+            cfg,
+            Settings(
+                tts_engine="gemini-tts",
+                tts_model="gemini-3.8-flash-lite-tts",
+                voice="Sulafat",
+            ),
+        )
+        self.assertEqual(cfg.audio.gemini_tts_model, "gemini-3.8-flash-lite-tts")
+
+        verses = _verse_lines(
+            [LineInput(bengali="লাইন এক", urdu="سطر ایک", style="warm storytelling")]
+        )
+        self.assertEqual(verses[0].style, "warm storytelling")
+        self.assertEqual(verses[0].bengali, "লাইন এক")
+
+        payload = _lines_payload(
+            [LineInput(bengali=" লাইন ", urdu=" سطر ", style=" warm ")]
+        )
+        self.assertEqual(payload[0]["style"], "warm")
+        self.assertEqual(payload[0]["bengali"], "লাইন")
 
 
 if __name__ == "__main__":

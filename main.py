@@ -40,15 +40,42 @@ def _pick_first_file(directory: Path, extensions: tuple[str, ...]) -> Path | Non
 
 def _build_dry_run_script(topic: str, show_secondary: bool) -> ReelScript:
     sample_lines = [
-        VerseLine(bengali="রাতের নিস্তব্ধতায় মন কথা বলে,", urdu="رات کی خاموشی میں دل بات کرتا ہے،"),
-        VerseLine(bengali="পুরনো স্মৃতিগুলো নীরবে জ্বলে।", urdu="پرانی یادیں چپ چاپ جلتی ہیں۔"),
-        VerseLine(bengali="কেউ বোঝে না এই নীরব ব্যথা,", urdu="کوئی نہیں سمجھتا یہ خاموش درد،"),
-        VerseLine(bengali="চোখের কোণে জমে থাকে অব্যক্ত কথা।", urdu="آنکھوں کے کونے میں رکی ان کہی بات۔"),
-        VerseLine(bengali="সময় বদলায়, মানুষ দূরে যায়,", urdu="وقت بدلتا ہے، لوگ دور چلے جاتے ہیں،"),
-        VerseLine(bengali="তবু কিছু অনুভূতি চিরদিন থেকে যায়।", urdu="پھر بھی کچھ احساس ہمیشہ رہ جاتے ہیں۔"),
+        VerseLine(
+            bengali="রাতের নিস্তব্ধতায় মন কথা বলে,",
+            urdu="رات کی خاموشی میں دل بات کرتا ہے،",
+            style="warm, slow storytelling",
+        ),
+        VerseLine(
+            bengali="পুরনো স্মৃতিগুলো নীরবে জ্বলে।",
+            urdu="پرانی یادیں چپ چاپ جلتی ہیں۔",
+            style="tender, nostalgic",
+        ),
+        VerseLine(
+            bengali="কেউ বোঝে না এই নীরব ব্যথা,",
+            urdu="کوئی نہیں سمجھتا یہ خاموش درد،",
+            style="quiet ache",
+        ),
+        VerseLine(
+            bengali="চোখের কোণে জমে থাকে অব্যক্ত কথা।",
+            urdu="آنکھوں کے کونے میں رکی ان کہی بات۔",
+            style="tearful, intimate",
+        ),
+        VerseLine(
+            bengali="সময় বদলায়, মানুষ দূরে যায়,",
+            urdu="وقت بدلتا ہے، لوگ دور چلے جاتے ہیں،",
+            style="resigned, reflective",
+        ),
+        VerseLine(
+            bengali="তবু কিছু অনুভূতি চিরদিন থেকে যায়।",
+            urdu="پھر بھی کچھ احساس ہمیشہ رہ جاتے ہیں۔",
+            style="warm, hopeful ending",
+        ),
     ]
     if not show_secondary:
-        sample_lines = [VerseLine(bengali=line.bengali, urdu="") for line in sample_lines]
+        sample_lines = [
+            VerseLine(bengali=line.bengali, urdu="", style=line.style)
+            for line in sample_lines
+        ]
     return ReelScript(
         topic=topic,
         title=topic,
@@ -85,14 +112,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--tts",
-        choices=("edge-tts", "elevenlabs"),
+        choices=("edge-tts", "elevenlabs", "gemini-tts"),
         default="edge-tts",
         help="TTS engine for Bengali voiceover (default: edge-tts).",
+    )
+    parser.add_argument(
+        "--tts-model",
+        type=str,
+        help="Gemini TTS model override (gemini-3.8-flash-tts or gemini-3.8-flash-lite-tts).",
     )
     parser.add_argument("--voice", type=str, help="Optional TTS voice name/ID override.")
     parser.add_argument(
         "--align",
-        choices=("auto", "stable-ts", "whisper", "edge-boundaries", "proportional"),
+        choices=(
+            "auto",
+            "stable-ts",
+            "whisper",
+            "edge-boundaries",
+            "silencedetect",
+            "proportional",
+        ),
         default="auto",
         help="Timestamp alignment backend (default: auto).",
     )
@@ -116,6 +155,8 @@ def run_pipeline(args: argparse.Namespace, config: AppConfig | None = None) -> i
         cfg.openai_base_url = args.base_url
     if args.api_key:
         cfg.openai_api_key = args.api_key
+    if getattr(args, "tts_model", None):
+        cfg.audio.gemini_tts_model = args.tts_model
     cfg.ensure_dirs()
 
     show_secondary = args.secondary_lang.strip().lower() != "none"

@@ -75,6 +75,15 @@ class AudioConfig:
     )
     elevenlabs_model_id: str = "eleven_multilingual_v2"
     whisper_model: str = "base"
+    gemini_tts_model: str = field(
+        default_factory=lambda: os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
+    )
+    gemini_tts_voice: str = field(
+        default_factory=lambda: os.getenv("GEMINI_TTS_VOICE", "Sulafat")
+    )
+    gemini_tts_daily_limit: int = field(
+        default_factory=lambda: int(os.getenv("GEMINI_TTS_DAILY_LIMIT", "10") or 10)
+    )
 
 
 @dataclass

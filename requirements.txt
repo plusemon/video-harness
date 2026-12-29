@@ -9,7 +9,7 @@ uvicorn>=0.29.0
 python-multipart>=0.0.9
 
 # Optional LLM providers (install the one you use)
-google-genai>=1.0.0
+google-genai>=3.0.0
 openai>=1.40.0
 
 # Optional local alignment backends (may require Python <= 3.12 for PyTorch wheels)
