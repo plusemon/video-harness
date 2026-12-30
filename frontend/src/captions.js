@@ -47,6 +47,15 @@ export const FONT_LINE_HEIGHTS = {
   'Noto Sans Arabic': 2.112,
 }
 
+export function stripSpeechTags(text) {
+  // Strip inline TTS vocal tags (e.g. <laugh>, <sigh>) for caption display only.
+  // Matches the backend's strip_speech_tags() behavior.
+  return String(text || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 export function fontLineHeight(fontName, fonts) {
   for (const list of [fonts?.bengali, fonts?.urdu]) {
     const entry = list?.find?.((f) => f.name === fontName)

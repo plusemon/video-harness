@@ -9,6 +9,7 @@ import {
   Volume2,
   Layers,
   PencilLine,
+  Loader2,
 } from 'lucide-react'
 import {
   CANVAS_H,
@@ -18,6 +19,7 @@ import {
   captionConfig,
   captionGeometry,
   fontLineHeight,
+  stripSpeechTags,
 } from '../captions.js'
 
 // Deterministic floating particles for the live overlay hint
@@ -66,6 +68,7 @@ export default function PreviewCanvas({
   line = { bengali: '', urdu: '' },
   lines = [],
   activeIndex = 0,
+  busy = null,
   onActiveIndexChange,
   audioUrl = null,
   audioDuration = 0,
@@ -345,7 +348,9 @@ export default function PreviewCanvas({
     [watermarkPosition],
   )
 
-  const hasLine = !!(line?.bengali?.trim() || line?.urdu?.trim())
+  const displayBengali = stripSpeechTags(line?.bengali)
+  const displayUrdu = stripSpeechTags(line?.urdu)
+  const hasLine = !!(displayBengali || displayUrdu)
   const lineCount = lines.length
   const canvasScale = canvasW / CANVAS_W
 
@@ -354,8 +359,8 @@ export default function PreviewCanvas({
     : '#'
 
   const captionLayers = [
-    { lang: 'bengali', text: line?.bengali || '' },
-    { lang: 'urdu', text: line?.urdu || '' },
+    { lang: 'bengali', text: displayBengali },
+    { lang: 'urdu', text: displayUrdu },
   ]
     .map(({ lang, text }) => {
       const cfg = captionConfig(settings, lang)
@@ -415,6 +420,27 @@ export default function PreviewCanvas({
                 'radial-gradient(ellipse 55% 45% at 50% 42%, rgba(232, 176, 106, 0.07), transparent 70%)',
             }}
           ></div>
+
+          {/* Loading state over the always-visible preview */}
+          {busy && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-ink/80 px-6 text-center backdrop-blur-sm">
+              <Loader2 className="h-7 w-7 animate-spin text-gold" />
+              <p className="text-[12.5px] font-bold text-slate-200">
+                {busy === 'script'
+                  ? 'Writing your poem…'
+                  : busy === 'audio'
+                    ? 'Synthesizing voiceover…'
+                    : 'Rendering video…'}
+              </p>
+              <p className="max-w-[260px] text-[11px] leading-relaxed text-slate-400">
+                {busy === 'script'
+                  ? 'The script will appear in the editor on the right.'
+                  : busy === 'audio'
+                    ? 'Generating audio and syncing each line’s timestamps.'
+                    : 'FFmpeg is baking captions, music, overlay and watermark.'}
+              </p>
+            </div>
+          )}
 
           {/* Rendered video player */}
           {viewMode === 'video' && videoUrl ? (

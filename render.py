@@ -150,21 +150,38 @@ def build_ffmpeg_command(
         )
         video_label = "[vout]"
 
-    # Layer 2: Audio mix (voice 100%, BGM ~15% with fade-out)
+    # Layer 2: Audio mix (voice 100%, BGM ducked under voice via sidechain
+    # compression, mixed without amix normalization, then loudness-normalized)
     if bgm_idx is not None:
         fade_start = max(0.0, duration - a.bgm_fade_out_sec)
-        filters.append(f"[{voice_idx}:a]volume={a.voice_volume:.2f}[vo]")
+        filters.append(
+            f"[{voice_idx}:a]volume={a.voice_volume:.2f},asplit=2[vo_mix][vo_sc]"
+        )
         filters.append(
             f"[{bgm_idx}:a]atrim=0:{duration:.3f},asetpts=PTS-STARTPTS,"
             f"volume={a.bgm_volume:.2f},"
             f"afade=t=out:st={fade_start:.3f}:d={a.bgm_fade_out_sec:.3f}[bgm]"
         )
         filters.append(
-            "[vo][bgm]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+            "[bgm][vo_sc]sidechaincompress="
+            f"threshold={a.duck_threshold:.3f}:ratio={a.duck_ratio:.1f}:"
+            f"attack={a.duck_attack_ms}:release={a.duck_release_ms}[bgm_ducked]"
+        )
+        filters.append(
+            "[vo_mix][bgm_ducked]amix=inputs=2:duration=first:"
+            "dropout_transition=0:normalize=0[amix]"
+        )
+        filters.append(
+            f"[amix]loudnorm=I={a.loudnorm_i:.1f}:TP={a.loudnorm_tp:.1f}:"
+            f"LRA={a.loudnorm_lra:.1f},aresample=48000[aout]"
         )
         audio_label = "[aout]"
     else:
-        filters.append(f"[{voice_idx}:a]volume={a.voice_volume:.2f}[aout]")
+        filters.append(
+            f"[{voice_idx}:a]volume={a.voice_volume:.2f},"
+            f"loudnorm=I={a.loudnorm_i:.1f}:TP={a.loudnorm_tp:.1f}:"
+            f"LRA={a.loudnorm_lra:.1f},aresample=48000[aout]"
+        )
         audio_label = "[aout]"
 
     cmd.extend(

@@ -194,6 +194,15 @@ class AudioConfig:
     voice_volume: float = 1.0
     bgm_volume: float = 0.15
     bgm_fade_out_sec: float = 2.0
+    # Sidechain ducking of BGM under the voice track.
+    duck_threshold: float = 0.03
+    duck_ratio: float = 8.0
+    duck_attack_ms: int = 20
+    duck_release_ms: int = 300
+    # Final-mix loudness normalization (EBU R128).
+    loudnorm_i: float = -14.0
+    loudnorm_tp: float = -1.5
+    loudnorm_lra: float = 11.0
     edge_tts_voice: str = "bn-BD-NabanitaNeural"
     edge_tts_rate: str = "-10%"
     elevenlabs_voice_id: str = field(

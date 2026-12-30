@@ -10,11 +10,13 @@ import {
   FileText,
   Sparkles,
   Mic2,
+  AlertTriangle,
 } from 'lucide-react'
 
 export default function ScriptEditor({
   lines,
   activeIndex,
+  dirty = false,
   onLinesChange,
   onActiveIndexChange,
 }) {
@@ -305,12 +307,31 @@ export default function ScriptEditor({
       </div>
 
       {/* Footer hint */}
-      <div className="flex shrink-0 items-start gap-2 border-t border-line px-4 py-2.5 text-[10.5px] leading-relaxed text-slate-500">
-        <Clock3 className="mt-0.5 h-3 w-3 shrink-0 text-slate-600" />
+      <div
+        className={`flex shrink-0 items-start gap-2 border-t px-4 py-2.5 text-[10.5px] leading-relaxed ${
+          dirty
+            ? 'border-amber-400/20 bg-amber-400/5 text-amber-200/80'
+            : 'border-line text-slate-500'
+        }`}
+      >
+        {dirty ? (
+          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-400/80" />
+        ) : (
+          <Clock3 className="mt-0.5 h-3 w-3 shrink-0 text-slate-600" />
+        )}
         <p>
-          Edit text, order and timestamps freely. Changes are baked in when you run{' '}
-          <span className="font-semibold text-slate-400">Generate Audio</span> or{' '}
-          <span className="font-semibold text-slate-400">Render</span>.
+          {dirty ? (
+            <>
+              Script changed — the voiceover and render are out of date. Regenerate the voice,
+              then render again to bake in the new lines.
+            </>
+          ) : (
+            <>
+              Edit text, order and timestamps freely. Changes are baked in when you run{' '}
+              <span className="font-semibold text-slate-400">Generate Voice</span> or{' '}
+              <span className="font-semibold text-slate-400">Render</span>.
+            </>
+          )}
         </p>
       </div>
     </aside>
