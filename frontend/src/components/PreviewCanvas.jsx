@@ -47,15 +47,19 @@ function fmt(sec) {
 
 function pickLineAt(lines, t) {
   if (!lines.length) return 0
+  let previous = 0
   for (let i = 0; i < lines.length; i++) {
     const start = Number(lines[i].start)
     const end = Number(lines[i].end)
-    if (Number.isFinite(start) && Number.isFinite(end) && t >= start && t < end) {
+    if (!Number.isFinite(start)) continue
+    if (Number.isFinite(end) && t >= start && t < end) {
       return i
     }
+    // In gaps between lines, keep the most recent line instead of jumping to the last.
+    if (t >= start) previous = i
   }
   if (Number.isFinite(Number(lines[0].start)) && t < Number(lines[0].start)) return 0
-  return lines.length - 1
+  return previous
 }
 
 export default function PreviewCanvas({
@@ -217,6 +221,7 @@ export default function PreviewCanvas({
     setIsPlaying(false)
     setCurrentTime(0)
     stopRaf()
+    if (linesRef.current.length) onActiveIndexChange?.(0)
   }
 
   function onLoadedMetadata() {

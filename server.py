@@ -568,6 +568,32 @@ def _run_public(run_id: str, meta: dict[str, Any], run_dir: Path) -> dict[str, A
 # ---------------------------------------------------------------------------
 
 
+@app.get("/v1/models")
+def openai_compatible_models() -> dict[str, Any]:
+    """Answer OpenAI-compatible model probes instead of returning a 404."""
+    cfg = get_config()
+    model_ids = [
+        cfg.openai_model,
+        cfg.gemini_model,
+        *GEMINI_TTS_MODELS,
+    ]
+    seen: set[str] = set()
+    data = []
+    for model_id in model_ids:
+        if not model_id or model_id in seen:
+            continue
+        seen.add(model_id)
+        data.append(
+            {
+                "id": model_id,
+                "object": "model",
+                "created": 0,
+                "owned_by": "video-harness",
+            }
+        )
+    return {"object": "list", "data": data}
+
+
 @app.get("/api/health")
 @app.get("/health")
 def health() -> dict[str, Any]:
