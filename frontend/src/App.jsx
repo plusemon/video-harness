@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Clapperboard,
   History,
@@ -20,6 +20,9 @@ import {
   X,
   AlertTriangle,
   Type,
+  Moon,
+  Sun,
+  Monitor,
 } from 'lucide-react'
 import SidebarControls from './components/SidebarControls.jsx'
 import PreviewCanvas from './components/PreviewCanvas.jsx'
@@ -109,10 +112,24 @@ function runTimeLabel(iso) {
   })
 }
 
+const THEME_KEY = 'kobita-studio-theme'
+const THEME_CHOICES = ['dark', 'light', 'system']
+
+function readThemeChoice() {
+  try {
+    const saved = localStorage.getItem(THEME_KEY)
+    if (THEME_CHOICES.includes(saved)) return saved
+  } catch {
+    /* storage can be unavailable */
+  }
+  return 'dark'
+}
+
 const initialSettings = {
   provider: 'auto',
   tts_engine: 'edge-tts',
   tts_model: 'gemini-3.8-flash-tts',
+  elevenlabs_model: 'eleven_v3',
   voice: '',
   voice_volume: 1.0,
   bgm_volume: 0.15,
@@ -187,6 +204,7 @@ export default function App() {
   const [logsOpen, setLogsOpen] = useState(false)
   const [logs, setLogs] = useState([])
 
+  const [themeChoice, setThemeChoice] = useState(readThemeChoice)
   const [activeStep, setActiveStep] = useState('script')
   const [openSection, setOpenSection] = useState('concept')
   const [errorBanner, setErrorBanner] = useState(null)
@@ -228,7 +246,7 @@ export default function App() {
   }
   function changeSetting(key, value) {
     setSettings((prev) => ({ ...prev, [key]: value }))
-    if (['tts_engine', 'tts_model', 'voice', 'voice_volume'].includes(key)) {
+    if (['tts_engine', 'tts_model', 'elevenlabs_model', 'voice', 'voice_volume'].includes(key)) {
       markAudioEdited()
     }
     markRenderEdited()
@@ -602,6 +620,26 @@ export default function App() {
   // ---------------------------------------------------------------------------
 
   useEffect(() => {
+    const root = document.documentElement
+    const media = window.matchMedia('(prefers-color-scheme: light)')
+    const apply = () => {
+      const resolved =
+        themeChoice === 'system' ? (media.matches ? 'light' : 'dark') : themeChoice
+      root.dataset.theme = resolved
+      root.dataset.themeChoice = themeChoice
+      try {
+        localStorage.setItem(THEME_KEY, themeChoice)
+      } catch {
+        /* storage can be unavailable */
+      }
+    }
+    apply()
+    if (themeChoice !== 'system') return undefined
+    media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [themeChoice])
+
+  useEffect(() => {
     function onDocClick(event) {
       if (historyEl.current && !historyEl.current.contains(event.target)) {
         setHistoryOpen(false)
@@ -736,66 +774,109 @@ export default function App() {
   const action = currentAction()
 
   return (
-    <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-ink text-slate-200">
-      {/* ================= Header ================= */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line bg-panel/90 px-4 backdrop-blur">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gold/30 bg-gradient-to-br from-gold/25 to-gold/5 text-gold shadow-[0_0_24px_-6px_rgba(232,176,106,0.5)]">
-            <Clapperboard className="w-4 h-4" />
-          </div>
-          <div className="min-w-0 leading-tight">
-            <div className="flex items-baseline gap-2">
-              <h1 className="truncate text-[15px] font-extrabold tracking-tight text-white">
-                Kobita<span className="text-gold"> Studio</span>
-              </h1>
-              <span className="hidden rounded border border-line bg-panel-2 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-slate-500 sm:inline-block">
-                Video Harness
-              </span>
-            </div>
-            <p className="truncate text-[10.5px] font-medium text-slate-500">
-              {scriptTitle || 'Bilingual poetry reel workbench'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Run indicator */}
-          <div
-            className="hidden items-center gap-2 rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 text-[10.5px] md:flex"
-            title={runId || 'No run created yet'}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                runId
-                  ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
-                  : 'bg-slate-600'
-              }`}
-            ></span>
-            <span className="font-medium text-slate-400">
-              {runId ? shortRunId(runId) : 'New session'}
+    <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-ink text-fg">
+      {/* ================= Top bar: brand + stepper + actions ================= */}
+      <header className="topbar">
+        <a className="brand" href="#" aria-label="Kobita Studio home" onClick={(e) => e.preventDefault()}>
+          <span className="brand-mark">
+            <Clapperboard className="h-[18px] w-[18px]" />
+          </span>
+          <span className="brand-text">
+            <span className="brand-line">
+              Kobita <span className="brand-accent">Studio</span>
+              <span className="brand-tag">Video Harness</span>
             </span>
+            <span className="brand-sub">{scriptTitle || 'Bilingual poetry reel workbench'}</span>
+          </span>
+        </a>
+
+        <nav className="stepper" aria-label="Studio steps">
+          {steps.map((step, i) => {
+            const isActive = activeStep === step.key
+            const isBusy =
+              (step.key === 'script' && busy === 'script') ||
+              (step.key === 'voice' && busy === 'audio') ||
+              (step.key === 'render' && busy === 'render')
+            return (
+              <Fragment key={step.key}>
+                {i > 0 && <span className="step-sep" aria-hidden="true"></span>}
+                <button
+                  type="button"
+                  className={`step ${isActive ? 'active' : ''} ${step.done ? 'done' : ''}`}
+                  disabled={!!busy}
+                  title={
+                    step.stale
+                      ? `${step.label} — output is out of date`
+                      : step.label
+                  }
+                  onClick={() => goToStep(step)}
+                  aria-current={isActive ? 'step' : undefined}
+                >
+                  <span className="step-num">
+                    {isBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : step.done ? (
+                      <Check className="h-3 w-3" strokeWidth={3} />
+                    ) : (
+                      step.num
+                    )}
+                  </span>
+                  <span className="step-label">{step.label}</span>
+                  {step.stale && (
+                    <span
+                      className="status-dot is-accent"
+                      title="Output is out of date"
+                      aria-label="Output is out of date"
+                    ></span>
+                  )}
+                </button>
+              </Fragment>
+            )
+          })}
+        </nav>
+
+        <div className="topbar-actions">
+          <span className="run-pill" title={runId || 'No run created yet'}>
+            <span className={`status-dot ${runId ? 'is-success' : ''}`}></span>
+            {runId ? shortRunId(runId) : 'New session'}
+          </span>
+
+          <div className="theme-switch" role="group" aria-label="Theme">
+            {[
+              ['dark', 'Dark theme', Moon],
+              ['light', 'Light theme', Sun],
+              ['system', 'Match system theme', Monitor],
+            ].map(([value, label, Icon]) => (
+              <button
+                key={value}
+                type="button"
+                className="theme-opt"
+                data-theme-option={value}
+                aria-pressed={themeChoice === value}
+                aria-label={label}
+                title={label}
+                onClick={() => setThemeChoice(value)}
+              >
+                <Icon className="h-[15px] w-[15px]" />
+              </button>
+            ))}
           </div>
 
-          {/* History dropdown */}
           <div ref={historyEl} className="relative">
             <button
-              className={`btn btn-secondary !py-1.5 ${
-                historyOpen ? '!border-gold/40 !text-gold' : ''
-              }`}
+              type="button"
+              className={`btn btn-secondary ${historyOpen ? '!border-accent-line !text-accent-text' : ''}`}
+              title="Open saved runs"
               onClick={(e) => {
                 e.stopPropagation()
                 setHistoryOpen((open) => !open)
               }}
             >
-              <History className="w-3.5 h-3.5" />
+              <History className="h-3.5 w-3.5" />
               History
-              {runs.length > 0 && (
-                <span className="rounded-full bg-panel-3 px-1.5 py-0.5 text-[9.5px] font-mono text-slate-400">
-                  {runs.length}
-                </span>
-              )}
+              {runs.length > 0 && <span className="count-pill">{runs.length}</span>}
               <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform ${
+                className={`h-3.5 w-3.5 transition-transform ${
                   historyOpen ? 'rotate-180' : ''
                 }`}
               />
@@ -803,27 +884,26 @@ export default function App() {
 
             {historyOpen && (
               <div
-                className="absolute right-0 z-50 mt-2 w-[330px] overflow-hidden rounded-xl border border-line bg-[#0f1219] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.9)]"
+                className="popover absolute right-0 z-50 mt-2 w-[330px] overflow-hidden"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
-                  <span className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                    Saved runs
-                  </span>
+                <div className="flex items-center justify-between border-b border-line px-3 py-2">
+                  <span className="section-title">Saved runs</span>
                   <button
-                    className="icon-btn !h-6 !w-6"
+                    type="button"
+                    className="icon-btn"
                     title="Refresh history"
                     onClick={() => loadRuns()}
                   >
-                    <RefreshCw className="w-3 h-3" />
+                    <RefreshCw className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
                 <div className="panel-scroll max-h-[340px]">
                   {!runs.length && (
                     <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-                      <FolderOpen className="w-5 h-5 text-slate-600" />
-                      <p className="text-[11.5px] text-slate-500">
+                      <FolderOpen className="h-5 w-5 text-fg-3" />
+                      <p className="text-[11.5px] leading-relaxed text-fg-3">
                         No saved runs yet. Generated scripts and renders will appear here.
                       </p>
                     </div>
@@ -831,332 +911,233 @@ export default function App() {
 
                   {runs.map((run) => (
                     <button
+                      type="button"
                       key={run.run_id}
-                      className={`flex w-full items-start gap-3 border-b border-line-soft px-3 py-2.5 text-left transition last:border-b-0 hover:bg-panel-2 ${
-                        run.run_id === runId ? 'bg-gold/5' : ''
+                      className={`flex w-full items-start gap-2.5 border-b border-line-soft px-3 py-2.5 text-left transition last:border-b-0 hover:bg-surface ${
+                        run.run_id === runId ? 'bg-accent-soft' : ''
                       }`}
                       onClick={() => openRun(run)}
                     >
-                      <div
-                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-panel-2 ${
+                      <span
+                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-line bg-surface ${
                           run.has_video
-                            ? 'text-gold'
+                            ? 'text-accent-text'
                             : run.has_audio
-                              ? 'text-sky-300'
-                              : 'text-slate-500'
+                              ? 'text-success'
+                              : 'text-fg-3'
                         }`}
                       >
                         {run.has_video ? (
-                          <Film className="w-3.5 h-3.5" />
+                          <Film className="h-3.5 w-3.5" />
                         ) : run.has_audio ? (
-                          <Mic2 className="w-3.5 h-3.5" />
+                          <Mic2 className="h-3.5 w-3.5" />
                         ) : (
-                          <Clock3 className="w-3.5 h-3.5" />
+                          <Clock3 className="h-3.5 w-3.5" />
                         )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12px] font-bold text-slate-200">
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[12px] font-bold text-fg">
                           {run.title || run.topic || 'Untitled run'}
-                        </p>
-                        <p className="mt-0.5 truncate text-[10px] text-slate-500">
+                        </span>
+                        <span className="mt-0.5 block truncate text-[10.5px] text-fg-3">
                           {run.topic || run.run_id}
-                        </p>
-                        <div className="mt-1.5 flex items-center gap-2">
-                          <span className="font-mono text-[9.5px] text-slate-600">
+                        </span>
+                        <span className="mt-1.5 flex items-center gap-2">
+                          <span className="font-mono text-[10px] text-fg-3">
                             {runTimeLabel(run.updated_at || run.created_at)}
                           </span>
                           <span
                             className={`chip ${
                               run.has_video
-                                ? 'bg-gold/12 text-gold'
+                                ? 'chip-accent'
                                 : run.has_audio
-                                  ? 'bg-sky-400/10 text-sky-300'
-                                  : 'bg-slate-500/10 text-slate-400'
+                                  ? 'text-success'
+                                  : ''
                             }`}
                           >
                             {run.has_video ? 'MP4' : run.has_audio ? 'Audio' : 'Script'}
                           </span>
-                        </div>
-                      </div>
+                        </span>
+                      </span>
                     </button>
                   ))}
                 </div>
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={action.disabled}
+            title={action.disabled ? action.hint : undefined}
+            onClick={action.run}
+          >
+            {action.busyKey === busy ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <action.icon className="h-4 w-4" />
+            )}
+            {action.busyKey === busy
+              ? busy === 'script'
+                ? 'Writing poetry…'
+                : busy === 'audio'
+                  ? 'Generating voice…'
+                  : 'Rendering video…'
+              : action.label}
+          </button>
         </div>
       </header>
 
-      {/* ================= Stepper + primary action ================= */}
-      <div className="shrink-0 border-b border-line bg-panel/70">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-          <nav
-            className="flex min-w-0 flex-1 flex-wrap items-center gap-1"
-            aria-label="Studio steps"
-          >
-            {steps.map((step, i) => {
-              const Icon = step.icon
-              const isActive = activeStep === step.key
-              const isBusy =
-                (step.key === 'script' && busy === 'script') ||
-                (step.key === 'voice' && busy === 'audio') ||
-                (step.key === 'render' && busy === 'render')
-              return (
-                <div key={step.key} className="flex items-center gap-1">
-                  {i > 0 && (
-                    <div
-                      className={`h-px w-2 shrink-0 sm:w-4 ${
-                        steps[i - 1].done ? 'bg-gold/45' : 'bg-line'
-                      }`}
-                    ></div>
-                  )}
-                  <button
-                    type="button"
-                    className={`group flex items-center gap-2 rounded-lg border px-2 py-1.5 transition ${
-                      isActive
-                        ? 'border-gold/50 bg-gold/10'
-                        : 'border-transparent hover:border-line hover:bg-panel-2'
-                    }`}
-                    disabled={!!busy}
-                    title={
-                      step.stale
-                        ? `${step.label} — output is out of date`
-                        : step.label
-                    }
-                    onClick={() => goToStep(step)}
-                    aria-current={isActive ? 'step' : undefined}
-                  >
-                    <span
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[10.5px] font-extrabold transition ${
-                        isBusy
-                          ? 'border-gold bg-gold text-ink'
-                          : step.done
-                            ? 'border-gold/50 bg-gold/15 text-gold'
-                            : isActive
-                              ? 'border-gold/60 bg-panel-2 text-gold'
-                              : 'border-line bg-panel-2 text-slate-500 group-hover:text-slate-300'
-                      }`}
-                    >
-                      {isBusy ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : step.done ? (
-                        <Check className="w-3.5 h-3.5" strokeWidth={3} />
-                      ) : (
-                        step.num
-                      )}
-                    </span>
-                    <Icon
-                      className={`hidden h-3.5 w-3.5 shrink-0 sm:inline ${
-                        isActive ? 'text-gold' : 'text-slate-500'
-                      }`}
-                    />
-                    <span
-                      className={`text-[11.5px] font-bold tracking-tight ${
-                        isActive
-                          ? 'text-gold-soft'
-                          : step.done
-                            ? 'text-slate-200'
-                            : 'text-slate-500 group-hover:text-slate-300'
-                      }`}
-                    >
-                      {step.label}
-                    </span>
-                    {step.stale && (
-                      <span className="chip bg-amber-400/12 text-[9px] text-amber-300">
-                        out of date
-                      </span>
-                    )}
-                  </button>
-                </div>
-              )
-            })}
-          </nav>
-
-          <div className="flex w-full flex-col gap-1 sm:w-auto sm:min-w-[280px] sm:max-w-[380px] sm:flex-1">
-            <button
-              type="button"
-              className="btn btn-primary w-full"
-              disabled={action.disabled}
-              title={action.disabled ? action.hint : undefined}
-              onClick={action.run}
-            >
-              {action.busyKey === busy ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <action.icon className="w-4 h-4" />
-              )}
-              {action.busyKey === busy
-                ? busy === 'script'
-                  ? 'Writing poetry…'
-                  : busy === 'audio'
-                    ? 'Generating voice…'
-                    : 'Rendering video…'
-                : action.label}
-            </button>
-            <p
-              className={`flex items-start gap-1.5 px-1 text-[10.5px] leading-snug ${
-                action.disabled ? 'text-amber-300/80' : 'text-slate-500'
-              }`}
-            >
-              {action.disabled ? (
-                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-400/80" />
-              ) : (
-                <Info className="mt-0.5 h-3 w-3 shrink-0 text-slate-600" />
-              )}
-              <span>{action.hint}</span>
-            </p>
-          </div>
-        </div>
-      </div>
-
       {/* ================= 3-panel studio ================= */}
-      <main className="grid min-h-0 flex-1 grid-cols-[326px_minmax(380px,1fr)_372px] overflow-x-auto overflow-y-hidden">
-        <div className="h-full min-h-0 min-w-0">
-          <SidebarControls
-            settings={settings}
-            selected={selected}
-            topic={topic}
-            assets={assets}
-            fonts={fonts}
-            captionTab={captionTab}
-            busy={busy}
-            uploading={uploading}
-            health={health}
-            openSection={openSection}
-            onOpenSectionChange={setOpenSection}
-            onTopicChange={setTopic}
-            onSettingsChange={changeSetting}
-            onSelectedChange={changeSelected}
-            onCaptionTabChange={setCaptionTab}
-            onCaptionChange={(lang, patch) => {
-              setSettings((prev) => {
-                const next = { ...prev }
-                for (const [key, value] of Object.entries(patch || {})) {
-                  next[`${lang}_${key}`] = value
-                }
-                return next
-              })
-              markRenderEdited()
-            }}
-            onGenerateScript={generateScript}
-            onUpload={uploadAsset}
-          />
-        </div>
+      <main className="workspace">
+        <SidebarControls
+          settings={settings}
+          selected={selected}
+          topic={topic}
+          assets={assets}
+          fonts={fonts}
+          captionTab={captionTab}
+          busy={busy}
+          uploading={uploading}
+          health={health}
+          openSection={openSection}
+          onOpenSectionChange={setOpenSection}
+          onTopicChange={setTopic}
+          onSettingsChange={changeSetting}
+          onQuotaChange={(quota) =>
+            setHealth((prev) => (prev ? { ...prev, quota } : prev))
+          }
+          onSelectedChange={changeSelected}
+          onCaptionTabChange={setCaptionTab}
+          onCaptionChange={(lang, patch) => {
+            setSettings((prev) => {
+              const next = { ...prev }
+              for (const [key, value] of Object.entries(patch || {})) {
+                next[`${lang}_${key}`] = value
+              }
+              return next
+            })
+            markRenderEdited()
+          }}
+          onGenerateScript={generateScript}
+          onUpload={uploadAsset}
+        />
 
-        <div className="h-full min-h-0 min-w-0">
-          <PreviewCanvas
-            activeIndex={activeIndex}
-            onActiveIndexChange={setActiveIndex}
-            backgroundUrl={backgroundUrl}
-            overlayActive={overlayActive}
-            watermarkText={settings.watermark_text}
-            watermarkPosition={settings.watermark_position}
-            settings={settings}
-            fonts={fonts}
-            busy={busy}
-            line={currentLine}
-            lines={lines}
-            audioUrl={audioUrl}
-            audioDuration={audioDuration}
-            musicUrl={musicUrl}
-            bgmVolume={settings.bgm_volume}
-            bgmFadeOutSec={settings.bgm_fade_out_sec}
-            videoUrl={videoUrl}
-            onCaptionChange={(lang, patch) =>
-              setSettings((prev) => {
-                const next = { ...prev }
-                for (const [key, value] of Object.entries(patch || {})) {
-                  next[`${lang}_${key}`] = value
-                }
-                return next
-              })
-            }
-            onCaptionSelect={setCaptionTab}
-          />
-        </div>
+        <PreviewCanvas
+          activeIndex={activeIndex}
+          onActiveIndexChange={setActiveIndex}
+          backgroundUrl={backgroundUrl}
+          overlayActive={overlayActive}
+          watermarkText={settings.watermark_text}
+          watermarkPosition={settings.watermark_position}
+          settings={settings}
+          fonts={fonts}
+          busy={busy}
+          line={currentLine}
+          lines={lines}
+          audioUrl={audioUrl}
+          audioDuration={audioDuration}
+          musicUrl={musicUrl}
+          bgmVolume={settings.bgm_volume}
+          bgmFadeOutSec={settings.bgm_fade_out_sec}
+          videoUrl={videoUrl}
+          onCaptionChange={(lang, patch) =>
+            setSettings((prev) => {
+              const next = { ...prev }
+              for (const [key, value] of Object.entries(patch || {})) {
+                next[`${lang}_${key}`] = value
+              }
+              return next
+            })
+          }
+          onCaptionSelect={setCaptionTab}
+        />
 
-        <div className="h-full min-h-0 min-w-0">
-          <ScriptEditor
-            lines={lines}
-            activeIndex={activeIndex}
-            dirty={audioStale}
-            onLinesChange={changeLines}
-            onActiveIndexChange={setActiveIndex}
-          />
-        </div>
+        <ScriptEditor
+          lines={lines}
+          activeIndex={activeIndex}
+          dirty={audioStale}
+          onLinesChange={changeLines}
+          onActiveIndexChange={setActiveIndex}
+        />
       </main>
 
       {/* ================= Error banner ================= */}
       {errorBanner && (
-        <div className="shrink-0 border-t border-rose-500/30 bg-rose-500/10">
-          <div className="flex items-start gap-2 px-4 py-2">
-            <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-            <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[11.5px] leading-relaxed text-rose-200">
+        <div className="shrink-0 border-t border-danger-line bg-danger-soft">
+          <div className="flex items-start gap-2 px-3.5 py-1.5">
+            <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+            <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[11.5px] leading-relaxed text-danger">
               {errorBanner.message}
             </p>
             <button
-              className="icon-btn shrink-0 !h-6 !w-6"
+              type="button"
+              className="icon-btn shrink-0"
               title="Dismiss error"
               onClick={() => setErrorBanner(null)}
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
       )}
 
-      {/* ================= Footer: status + collapsible logs ================= */}
-      <footer className="shrink-0 border-t border-line bg-panel/95 backdrop-blur">
-        <div className="flex items-center gap-3 px-4 py-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[10.5px] font-medium text-slate-500">
+      {/* ================= Status bar: stage, action hint, collapsible logs ================= */}
+      <footer className="app-footer">
+        <div className="footer-bar">
+          <span className="footer-status">
             {busy ? (
-              <Loader2 className="w-3 h-3 shrink-0 animate-spin text-gold" />
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent-text" />
             ) : (
               <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  videoUrl
-                    ? 'bg-emerald-400'
-                    : audioUrl
-                      ? 'bg-sky-400'
-                      : 'bg-slate-600'
+                className={`status-dot ${
+                  videoUrl ? 'is-success' : audioUrl ? 'is-accent' : ''
                 }`}
               ></span>
             )}
-            <span className="truncate">{stageLabel}</span>
+            <span className="whitespace-nowrap">{stageLabel}</span>
             {(audioStale || renderStale) && (
-              <span className="chip shrink-0 bg-amber-400/12 text-[9px] text-amber-300">
-                output out of date
-              </span>
+              <span className="chip chip-danger shrink-0">Output out of date</span>
             )}
-          </div>
+          </span>
+          <span className="footer-sep" aria-hidden="true"></span>
+          <span className={`footer-hint ${action.disabled ? 'is-warn' : ''}`}>
+            {action.disabled ? (
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <Info className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>{action.hint}</span>
+          </span>
           <button
-            className={`btn btn-ghost shrink-0 !px-2 !py-1.5 !text-[11px] ${
-              logsOpen ? '!text-slate-300' : ''
-            }`}
+            type="button"
+            className={`btn btn-ghost btn-sm footer-logs ${logsOpen ? '!text-fg' : ''}`}
+            title="Show pipeline logs"
             onClick={() => setLogsOpen((open) => !open)}
           >
-            <TerminalSquare className="w-3.5 h-3.5" />
+            <TerminalSquare className="h-3.5 w-3.5" />
             Logs
             {logs.some((l) => l.level === 'error') && (
-              <span className="rounded-full bg-rose-500/20 px-1.5 py-0.5 font-mono text-[9px] text-rose-300">
+              <span className="count-pill !bg-danger-soft !text-danger">
                 {logs.filter((l) => l.level === 'error').length}
               </span>
             )}
             <ChevronUp
-              className={`w-3.5 h-3.5 transition-transform ${logsOpen ? '' : 'rotate-180'}`}
+              className={`h-3.5 w-3.5 transition-transform ${logsOpen ? '' : 'rotate-180'}`}
             />
           </button>
         </div>
 
         {/* Live log / error panel */}
         {logsOpen && (
-          <div className="border-t border-line bg-[#07090d]">
+          <div className="border-t border-line bg-ink">
             <div
               ref={logEl}
-              className="panel-scroll h-[104px] px-4 py-2 font-mono text-[10.5px] leading-[1.7]"
+              className="panel-scroll h-[104px] px-3.5 py-2 font-mono text-[10.5px] leading-[1.7]"
             >
               {!logs.length && (
-                <div className="pt-1 text-slate-600">
+                <div className="pt-1 text-fg-3">
                   Pipeline output and errors will stream here…
                 </div>
               )}
@@ -1165,25 +1146,25 @@ export default function App() {
                   key={entry.id}
                   className="flex items-start gap-2 whitespace-pre-wrap break-words"
                 >
-                  <span className="shrink-0 select-none text-slate-600">{entry.t}</span>
+                  <span className="shrink-0 select-none text-fg-3">{entry.t}</span>
                   {entry.level === 'error' ? (
-                    <CircleAlert className="mt-[3px] h-3 w-3 shrink-0 text-rose-400" />
+                    <CircleAlert className="mt-[3px] h-3 w-3 shrink-0 text-danger" />
                   ) : entry.level === 'success' ? (
-                    <CircleCheck className="mt-[3px] h-3 w-3 shrink-0 text-emerald-400" />
+                    <CircleCheck className="mt-[3px] h-3 w-3 shrink-0 text-success" />
                   ) : entry.level === 'warn' ? (
-                    <Info className="mt-[3px] h-3 w-3 shrink-0 text-amber-400" />
+                    <Info className="mt-[3px] h-3 w-3 shrink-0 text-accent-text" />
                   ) : (
-                    <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-slate-600"></span>
+                    <span className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-line-control"></span>
                   )}
                   <span
                     className={
                       entry.level === 'error'
-                        ? 'text-rose-300'
+                        ? 'text-danger'
                         : entry.level === 'success'
-                          ? 'text-emerald-200/90'
+                          ? 'text-success'
                           : entry.level === 'warn'
-                            ? 'text-amber-200/90'
-                            : 'text-slate-400'
+                            ? 'text-accent-text'
+                            : 'text-fg-2'
                     }
                   >
                     {entry.message}

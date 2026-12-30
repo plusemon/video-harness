@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-theme-choice="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Kobita Studio — UI mockup</title>
+    <link rel="stylesheet" href="mockup.css" />
+  </head>
+  <body>
+    <!-- Icons (Lucide geometry) -->
+    <svg class="svg-sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-clapperboard" viewBox="0 0 24 24">
+        <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
+        <path d="m6.2 5.3 3.1 3.9" />
+        <path d="m12.4 3.4 3.1 4" />
+        <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      </symbol>
+      <symbol id="i-sparkles" viewBox="0 0 24 24">
+        <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+        <path d="M20 3v4M22 5h-4M4 17v2M5 18H3" />
+      </symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24">
+        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+        <path d="M12 19v3" />
+      </symbol>
+      <symbol id="i-type" viewBox="0 0 24 24">
+        <path d="M4 7V4h16v3M9 20h6M12 4v16" />
+      </symbol>
+      <symbol id="i-film" viewBox="0 0 24 24">
+        <rect x="2" y="2" width="20" height="20" rx="2.18" />
+        <path d="M7 2v20M17 2v20M2 12h20M2 7h5M2 17h5M17 17h5M17 7h5" />
+      </symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24">
+        <path d="M5 12h14M12 5l7 7-7 7" />
+      </symbol>
+      <symbol id="i-history" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5M12 7v5l4 2" />
+      </symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24">
+        <path d="m6 9 6 6 6-6" />
+      </symbol>
+      <symbol id="i-chevron-up" viewBox="0 0 24 24">
+        <path d="m18 15-6-6-6 6" />
+      </symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+      </symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24">
+        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+      </symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24">
+        <rect x="2" y="3" width="20" height="14" rx="2" />
+        <path d="M8 21h8M12 17v4" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="M20 6 9 17l-5-5" />
+      </symbol>
+      <symbol id="i-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 16v-4M12 8h.01" />
+      </symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24">
+        <path d="m4 17 6-6-6-6M12 19h8" />
+      </symbol>
+      <symbol id="i-wand" viewBox="0 0 24 24">
+        <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z" />
+        <path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9" />
+      </symbol>
+      <symbol id="i-image" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <circle cx="9" cy="9" r="2" />
+        <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+      </symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24">
+        <circle cx="13.5" cy="6.5" r=".6" fill="currentColor" />
+        <circle cx="17.5" cy="10.5" r=".6" fill="currentColor" />
+        <circle cx="8.5" cy="7.5" r=".6" fill="currentColor" />
+        <circle cx="6.5" cy="12.5" r=".6" fill="currentColor" />
+        <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16c3.3 0 6-2.7 6-6 0-5-4.5-8.6-10-8.6Z" />
+      </symbol>
+      <symbol id="i-captions" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M7 15h4M15 15h2M7 11h2M13 11h4" />
+      </symbol>
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="M7 4.5v15l12-7.5-12-7.5Z" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-rotate-ccw" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+      </symbol>
+      <symbol id="i-volume" viewBox="0 0 24 24">
+        <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 6v6l4.5 2" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M5 12h14M12 5v14" />
+      </symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24">
+        <path d="m5 12 7-7 7 7M12 19V5" />
+      </symbol>
+      <symbol id="i-arrow-down" viewBox="0 0 24 24">
+        <path d="M12 5v14M19 12l-7 7-7-7" />
+      </symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24">
+        <path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11v6M14 11v6" />
+      </symbol>
+      <symbol id="i-languages" viewBox="0 0 24 24">
+        <path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6" />
+      </symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24">
+        <path d="M12 20h9M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" />
+      </symbol>
+      <symbol id="i-list-music" viewBox="0 0 24 24">
+        <path d="M21 15V6M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM12 12H3M16 6H3M12 18H3" />
+      </symbol>
+    </svg>
+
+    <div class="app">
+      <!-- ================= Top bar: brand + stepper + actions ================= -->
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Kobita Studio home">
+          <span class="brand-mark">
+            <svg class="icon icon-18"><use href="#i-clapperboard" /></svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-line">
+              Kobita <span class="brand-accent">Studio</span>
+              <span class="brand-tag">Video Harness</span>
+            </span>
+            <span class="brand-sub">Rahmar Chaya</span>
+          </span>
+        </a>
+
+        <nav class="stepper" aria-label="Studio steps">
+          <button type="button" class="step done" title="Script" aria-current="false">
+            <span class="step-num"><svg class="icon icon-13" style="stroke-width: 3"><use href="#i-check" /></svg></span>
+            <span class="step-label">Script</span>
+          </button>
+          <span class="step-sep" aria-hidden="true"></span>
+          <button type="button" class="step done" title="Voice" aria-current="false">
+            <span class="step-num"><svg class="icon icon-13" style="stroke-width: 3"><use href="#i-check" /></svg></span>
+            <span class="step-label">Voice</span>
+          </button>
+          <span class="step-sep" aria-hidden="true"></span>
+          <button type="button" class="step active" title="Style" aria-current="step">
+            <span class="step-num">3</span>
+            <span class="step-label">Style</span>
+          </button>
+          <span class="step-sep" aria-hidden="true"></span>
+          <button type="button" class="step" title="Render" aria-current="false">
+            <span class="step-num">4</span>
+            <span class="step-label">Render</span>
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <span class="run-pill" title="Run 20261230_162141_islamic_bangla_reels_for_fac_d8f5">
+            <span class="status-dot is-success"></span>
+            12/30 16:21 · d8f5
+          </span>
+
+          <div class="theme-switch" role="group" aria-label="Theme">
+            <button type="button" class="theme-opt" data-theme-option="dark" aria-pressed="true" title="Dark theme" aria-label="Dark theme">
+              <svg class="icon icon-15"><use href="#i-moon" /></svg>
+            </button>
+            <button type="button" class="theme-opt" data-theme-option="light" aria-pressed="false" title="Light theme" aria-label="Light theme">
+              <svg class="icon icon-15"><use href="#i-sun" /></svg>
+            </button>
+            <button type="button" class="theme-opt" data-theme-option="system" aria-pressed="false" title="Match system theme" aria-label="System theme">
+              <svg class="icon icon-15"><use href="#i-monitor" /></svg>
+            </button>
+          </div>
+
+          <button type="button" class="btn btn-secondary" title="Open saved runs">
+            <svg class="icon icon-14"><use href="#i-history" /></svg>
+            History
+            <span class="count-pill">14</span>
+            <svg class="icon icon-13"><use href="#i-chevron-down" /></svg>
+          </button>
+
+          <button type="button" class="btn btn-primary" title="Adjust captions, background, music or watermark — the preview updates live.">
+            Continue to Render
+            <svg class="icon icon-14"><use href="#i-arrow-right" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- ================= 3-panel studio ================= -->
+      <main class="workspace">
+        <!-- Left: controls -->
+        <aside class="panel sidebar" aria-label="Controls">
+          <div class="panel-head">
+            <span class="head-title">
+              <svg class="icon icon-13"><use href="#i-wand" /></svg>
+              Controls
+            </span>
+            <span class="head-note">One group open at a time</span>
+          </div>
+
+          <div class="scroll sidebar-body">
+            <section class="group open">
+              <button type="button" class="group-head no-summary" aria-expanded="true">
+                <svg class="icon icon-14"><use href="#i-wand" /></svg>
+                <span class="group-title">Concept</span>
+                <svg class="icon icon-14 group-chevron"><use href="#i-chevron-down" /></svg>
+              </button>
+              <div class="group-body">
+                <div class="field">
+                  <label class="field-label" for="mock-topic">Topic or mood</label>
+                  <textarea id="mock-topic" class="field-input" rows="2" spellcheck="false">Sad moment</textarea>
+                  <p class="hint">
+                    Use the <strong>Generate Script</strong> button in the top bar to write the poem.
+                  </p>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="mock-provider">LLM provider</label>
+                  <span class="select-wrap">
+                    <select id="mock-provider" class="field-select">
+                      <option>Auto (Gemini first, then OpenAI)</option>
+                    </select>
+                    <svg class="icon icon-14"><use href="#i-chevron-down" /></svg>
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section class="group">
+              <button type="button" class="group-head" aria-expanded="false">
+                <svg class="icon icon-14"><use href="#i-mic" /></svg>
+                <span class="group-title">Voice</span>
+                <span class="group-summary">Edge TTS</span>
+                <svg class="icon icon-14 group-chevron"><use href="#i-chevron-down" /></svg>
+              </button>
+            </section>
+
+            <section class="group">
+              <button type="button" class="group-head" aria-expanded="false">
+                <svg class="icon icon-14"><use href="#i-captions" /></svg>
+                <span class="group-title">Captions</span>
+                <span class="group-summary">Bangla + Urdu · Noto Serif Bengali</span>
+                <svg class="icon icon-14 group-chevron"><use href="#i-chevron-down" /></svg>
+              </button>
+            </section>
+
+            <section class="group">
+              <button type="button" class="group-head" aria-expanded="false">
+                <svg class="icon icon-14"><use href="#i-image" /></svg>
+                <span class="group-title">Background &amp; Music</span>
+                <span class="group-summary">Image + music</span>
+                <svg class="icon icon-14 group-chevron"><use href="#i-chevron-down" /></svg>
+              </button>
+            </section>
+
+            <section class="group">
+              <button type="button" class="group-head" aria-expanded="false">
+                <svg class="icon icon-14"><use href="#i-palette" /></svg>
+                <span class="group-title">Watermark</span>
+                <span class="group-summary">@plusemon</span>
+                <svg class="icon icon-14 group-chevron"><use href="#i-chevron-down" /></svg>
+              </button>
+            </section>
+          </div>
+        </aside>
+
+        <!-- Center: live preview (content itself is unchanged by the theme) -->
+        <section class="preview-pane" aria-label="Live preview">
+          <div class="panel-head">
+            <div class="preview-head-left">
+              <span class="head-title">
+                <svg class="icon icon-13"><use href="#i-film" /></svg>
+                Live Preview
+              </span>
+              <span class="chip" title="Vertical 1080 × 1920 canvas">9:16 · 1080p</span>
+            </div>
+            <span class="line-now">
+              <svg class="icon icon-13"><use href="#i-pencil" /></svg>
+              Line <strong>2</strong> / 6
+            </span>
+          </div>
+
+          <div class="stage">
+            <div class="canvas" role="img" aria-label="Video preview for line 2, with Bangla and Urdu captions">
+              <img class="canvas-bg" src="assets/couple.jpeg" alt="" />
+              <div class="canvas-vignette"></div>
+              <div class="canvas-grain"></div>
+              <div class="canvas-caption urdu" lang="ur" dir="rtl">وہ تمام خطاؤں کا حساب بہت خوبصورتی سے مٹا دیتا ہے۔</div>
+              <div class="canvas-caption bengali" lang="bn" dir="ltr">সব ভুলের হিসাব তিনি খুব সুন্দর করে মুছে দেন।</div>
+              <div class="canvas-watermark">@plusemon</div>
+            </div>
+          </div>
+
+          <div class="transport-wrap">
+            <div class="transport">
+              <button type="button" class="play-btn" title="Pause voiceover" aria-label="Pause voiceover">
+                <svg class="icon icon-14"><use href="#i-play" /></svg>
+              </button>
+              <button type="button" class="icon-btn" title="Restart voiceover preview" aria-label="Restart voiceover preview">
+                <svg class="icon icon-14"><use href="#i-rotate-ccw" /></svg>
+              </button>
+              <div class="scrub" role="slider" aria-label="Voiceover position" aria-valuemin="0" aria-valuemax="21" aria-valuenow="5" tabindex="0">
+                <div class="scrub-track">
+                  <div class="scrub-fill" style="--value: 24%"></div>
+                  <div class="scrub-thumb" style="--value: 24%"></div>
+                </div>
+              </div>
+              <span class="transport-time">0:05 / 0:21</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right: script cards -->
+        <aside class="panel script-pane" aria-label="Script and timeline">
+          <div class="panel-head">
+            <span class="head-title">
+              <svg class="icon icon-13"><use href="#i-list-music" /></svg>
+              Script &amp; Timeline
+            </span>
+            <div class="head-right">
+              <span class="panel-count">6 lines</span>
+              <button type="button" class="btn btn-secondary btn-sm" title="Add a new script line">
+                <svg class="icon icon-13"><use href="#i-plus" /></svg>
+                Add line
+              </button>
+            </div>
+          </div>
+
+          <div class="scroll script-list">
+            <!-- 01 -->
+            <article class="line-card">
+              <div class="card-top">
+                <button type="button" class="line-index" title="Preview line 1">01</button>
+                <div class="times">
+                  <svg class="icon icon-12"><use href="#i-clock" /></svg>
+                  <span class="time-box">0</span>
+                  <span class="time-arrow">→</span>
+                  <span class="time-box">3.17</span>
+                </div>
+                <div class="card-tools">
+                  <button type="button" class="icon-btn" title="Move line up" disabled>
+                    <svg class="icon icon-14"><use href="#i-arrow-up" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn" title="Move line down">
+                    <svg class="icon icon-14"><use href="#i-arrow-down" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn is-danger" title="Remove line">
+                    <svg class="icon icon-14"><use href="#i-trash" /></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="field-head">
+                  <span class="field-caption">Bengali</span>
+                  <span class="char-count">40 chars</span>
+                </div>
+                <textarea class="line-textarea font-bengali" rows="1" lang="bn" dir="ltr" spellcheck="false">রাতের এই নিস্তব্ধতায় রবের কাছে হাত তোলো।</textarea>
+                <div class="disclosure-row">
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-languages" /></svg>
+                    <span>Urdu translation</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-mic" /></svg>
+                    <span>Delivery style</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 02 (active; Urdu expanded) -->
+            <article class="line-card active">
+              <div class="card-top">
+                <button type="button" class="line-index" title="Preview line 2">02</button>
+                <div class="times">
+                  <svg class="icon icon-12"><use href="#i-clock" /></svg>
+                  <span class="time-box">3.746</span>
+                  <span class="time-arrow">→</span>
+                  <span class="time-box">6.813</span>
+                </div>
+                <div class="card-tools">
+                  <button type="button" class="icon-btn" title="Move line up">
+                    <svg class="icon icon-14"><use href="#i-arrow-up" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn" title="Move line down">
+                    <svg class="icon icon-14"><use href="#i-arrow-down" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn is-danger" title="Remove line">
+                    <svg class="icon icon-14"><use href="#i-trash" /></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="field-head">
+                  <span class="field-caption">Bengali</span>
+                  <span class="char-count">44 chars</span>
+                </div>
+                <textarea class="line-textarea font-bengali" rows="1" lang="bn" dir="ltr" spellcheck="false">সব ভুলের হিসাব তিনি খুব সুন্দর করে মুছে দেন।</textarea>
+                <div class="disclosure-row">
+                  <button type="button" class="disclosure" aria-expanded="true">
+                    <svg class="icon icon-13"><use href="#i-languages" /></svg>
+                    <span>Urdu translation</span>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-mic" /></svg>
+                    <span>Delivery style</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                </div>
+                <div class="extra-field">
+                  <div class="field-head">
+                    <span class="field-caption">Urdu translation</span>
+                    <span class="char-count">50 chars</span>
+                  </div>
+                  <textarea class="line-textarea font-urdu urdu-input" rows="1" lang="ur" dir="rtl" spellcheck="false">وہ تمام خطاؤں کا حساب بہت خوبصورتی سے مٹا دیتا ہے۔</textarea>
+                </div>
+              </div>
+            </article>
+
+            <!-- 03 -->
+            <article class="line-card">
+              <div class="card-top">
+                <button type="button" class="line-index" title="Preview line 3">03</button>
+                <div class="times">
+                  <svg class="icon icon-12"><use href="#i-clock" /></svg>
+                  <span class="time-box">7.69</span>
+                  <span class="time-arrow">→</span>
+                  <span class="time-box">9.571</span>
+                </div>
+                <div class="card-tools">
+                  <button type="button" class="icon-btn" title="Move line up">
+                    <svg class="icon icon-14"><use href="#i-arrow-up" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn" title="Move line down">
+                    <svg class="icon icon-14"><use href="#i-arrow-down" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn is-danger" title="Remove line">
+                    <svg class="icon icon-14"><use href="#i-trash" /></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="field-head">
+                  <span class="field-caption">Bengali</span>
+                  <span class="char-count">41 chars</span>
+                </div>
+                <textarea class="line-textarea font-bengali" rows="1" lang="bn" dir="ltr" spellcheck="false">চোখের জলের প্রতি ফোঁটায় মিলবে পরম শান্তি।</textarea>
+                <div class="disclosure-row">
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-languages" /></svg>
+                    <span>Urdu translation</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-mic" /></svg>
+                    <span>Delivery style</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 04 -->
+            <article class="line-card">
+              <div class="card-top">
+                <button type="button" class="line-index" title="Preview line 4">04</button>
+                <div class="times">
+                  <svg class="icon icon-12"><use href="#i-clock" /></svg>
+                  <span class="time-box">9.845</span>
+                  <span class="time-arrow">→</span>
+                  <span class="time-box">10.74</span>
+                </div>
+                <div class="card-tools">
+                  <button type="button" class="icon-btn" title="Move line up">
+                    <svg class="icon icon-14"><use href="#i-arrow-up" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn" title="Move line down">
+                    <svg class="icon icon-14"><use href="#i-arrow-down" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn is-danger" title="Remove line">
+                    <svg class="icon icon-14"><use href="#i-trash" /></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="field-head">
+                  <span class="field-caption">Bengali</span>
+                  <span class="char-count">44 chars</span>
+                </div>
+                <textarea class="line-textarea font-bengali" rows="1" lang="bn" dir="ltr" spellcheck="false">বিশ্বাস রাখো মোমিন, ধৈর্য কখনো বিফলে যায় না।</textarea>
+                <div class="disclosure-row">
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-languages" /></svg>
+                    <span>Urdu translation</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-mic" /></svg>
+                    <span>Delivery style</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 05 -->
+            <article class="line-card">
+              <div class="card-top">
+                <button type="button" class="line-index" title="Preview line 5">05</button>
+                <div class="times">
+                  <svg class="icon icon-12"><use href="#i-clock" /></svg>
+                  <span class="time-box">11.37</span>
+                  <span class="time-arrow">→</span>
+                  <span class="time-box">14.69</span>
+                </div>
+                <div class="card-tools">
+                  <button type="button" class="icon-btn" title="Move line up">
+                    <svg class="icon icon-14"><use href="#i-arrow-up" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn" title="Move line down">
+                    <svg class="icon icon-14"><use href="#i-arrow-down" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn is-danger" title="Remove line">
+                    <svg class="icon icon-14"><use href="#i-trash" /></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="field-head">
+                  <span class="field-caption">Bengali</span>
+                  <span class="char-count">34 chars</span>
+                </div>
+                <textarea class="line-textarea font-bengali" rows="1" lang="bn" dir="ltr" spellcheck="false">দুনিয়ার ভিড়ে যখন সবাই একা করে দেয়,</textarea>
+                <div class="disclosure-row">
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-languages" /></svg>
+                    <span>Urdu translation</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-mic" /></svg>
+                    <span>Delivery style</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <!-- 06 -->
+            <article class="line-card">
+              <div class="card-top">
+                <button type="button" class="line-index" title="Preview line 6">06</button>
+                <div class="times">
+                  <svg class="icon icon-12"><use href="#i-clock" /></svg>
+                  <span class="time-box">15.48</span>
+                  <span class="time-arrow">→</span>
+                  <span class="time-box">21.52</span>
+                </div>
+                <div class="card-tools">
+                  <button type="button" class="icon-btn" title="Move line up">
+                    <svg class="icon icon-14"><use href="#i-arrow-up" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn" title="Move line down" disabled>
+                    <svg class="icon icon-14"><use href="#i-arrow-down" /></svg>
+                  </button>
+                  <button type="button" class="icon-btn is-danger" title="Remove line">
+                    <svg class="icon icon-14"><use href="#i-trash" /></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="field-head">
+                  <span class="field-caption">Bengali</span>
+                  <span class="char-count">38 chars</span>
+                </div>
+                <textarea class="line-textarea font-bengali" rows="1" lang="bn" dir="ltr" spellcheck="false">তখন জায়নামাজই হয় একমাত্র নিরাপদ আশ্রয়।</textarea>
+                <div class="disclosure-row">
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-languages" /></svg>
+                    <span>Urdu translation</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                  <button type="button" class="disclosure" aria-expanded="false">
+                    <svg class="icon icon-13"><use href="#i-mic" /></svg>
+                    <span>Delivery style</span>
+                    <i class="has-value" aria-hidden="true"></i>
+                    <svg class="icon icon-12"><use href="#i-chevron-down" /></svg>
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <button type="button" class="add-dashed">
+              <svg class="icon icon-13"><use href="#i-plus" /></svg>
+              Add another line
+            </button>
+          </div>
+
+          <div class="script-foot">
+            <svg class="icon icon-13"><use href="#i-clock" /></svg>
+            <p>
+              Edit text, order and timestamps freely. Changes are baked in when you run
+              <strong>Generate Voice</strong> or <strong>Render</strong>.
+            </p>
+          </div>
+        </aside>
+      </main>
+
+      <!-- ================= Status bar: stage, action hint, logs ================= -->
+      <footer class="app-footer">
+        <span class="footer-status">
+          <span class="status-dot is-success"></span>
+          Audio ready — ready to render
+        </span>
+        <span class="footer-sep" aria-hidden="true"></span>
+        <span class="footer-hint">
+          <svg class="icon icon-13"><use href="#i-info" /></svg>
+          <span>Adjust captions, background, music or watermark — the preview updates live.</span>
+        </span>
+        <button type="button" class="btn btn-ghost btn-sm footer-logs" title="Show pipeline logs">
+          <svg class="icon icon-14"><use href="#i-terminal" /></svg>
+          Logs
+          <svg class="icon icon-13"><use href="#i-chevron-up" /></svg>
+        </button>
+      </footer>
+    </div>
+
+    <script>
+      // Mockup-only theme switch. It mirrors the behaviour the real app will use:
+      // Dark / Light / System, persisted in localStorage, resolved via prefers-color-scheme.
+      ;(function () {
+        var KEY = 'kobita-studio-theme-mockup'
+        var root = document.documentElement
+        var media = window.matchMedia('(prefers-color-scheme: light)')
+        var params = new URLSearchParams(window.location.search)
+        var choice = params.get('theme') || localStorage.getItem(KEY) || 'dark'
+        if (!['dark', 'light', 'system'].includes(choice)) choice = 'dark'
+
+        function apply(next, persist) {
+          choice = ['dark', 'light', 'system'].includes(next) ? next : 'dark'
+          var resolved = choice === 'system' ? (media.matches ? 'light' : 'dark') : choice
+          root.dataset.theme = resolved
+          root.dataset.themeChoice = choice
+          document.querySelectorAll('[data-theme-option]').forEach(function (button) {
+            button.setAttribute(
+              'aria-pressed',
+              String(button.dataset.themeOption === choice),
+            )
+          })
+          if (persist) {
+            try {
+              localStorage.setItem(KEY, choice)
+            } catch (error) {
+              /* storage can be unavailable on file:// */
+            }
+          }
+        }
+
+        document.querySelectorAll('[data-theme-option]').forEach(function (button) {
+          button.addEventListener('click', function () {
+            apply(button.dataset.themeOption, true)
+          })
+        })
+        media.addEventListener('change', function () {
+          if (choice === 'system') apply('system', false)
+        })
+        apply(choice, false)
+      })()
+    </script>
+  </body>
+</html>

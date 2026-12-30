@@ -7,6 +7,8 @@ small REST API and stores every run as a self-contained folder under
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import re
 import shutil
@@ -20,10 +22,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+import requests
 
 from agent import ReelScript, VerseLine, generate_script
 from audio import (
     GEMINI_TTS_MODELS,
+    _edge_tts_synthesize_async,
+    _gemini_tts_synthesize,
+    elevenlabs_error_text,
     extract_timestamps,
     get_audio_duration,
     quota_snapshot,
@@ -54,6 +60,29 @@ WATERMARK_POSITIONS = {"top_left", "top_right", "bottom_left", "bottom_right"}
 TTS_ENGINES = {"edge-tts", "elevenlabs", "gemini-tts"}
 LLM_PROVIDERS = {"auto", "gemini", "openai"}
 
+ELEVENLABS_MODELS = [
+    {"id": "eleven_v3", "label": "Eleven v3 — Bengali supported", "bengali": True},
+    {
+        "id": "eleven_multilingual_v2",
+        "label": "Eleven Multilingual v2 — no Bengali",
+        "bengali": False,
+    },
+    {
+        "id": "eleven_flash_v2_5",
+        "label": "Eleven Flash v2.5 — no Bengali",
+        "bengali": False,
+    },
+]
+# From `edge-tts --list-voices`, all bn-BD and bn-IN voices.
+EDGE_VOICES = [
+    {"id": "bn-BD-NabanitaNeural", "label": "Nabanita — bn-BD (Female)"},
+    {"id": "bn-BD-PradeepNeural", "label": "Pradeep — bn-BD (Male)"},
+    {"id": "bn-IN-BashkarNeural", "label": "Bashkar — bn-IN (Male)"},
+    {"id": "bn-IN-TanishaaNeural", "label": "Tanishaa — bn-IN (Female)"},
+]
+GEMINI_PREVIEW_MODEL = "gemini-3.8-flash-lite-tts"
+VOICE_PREVIEW_TEXT = "আসসালামু আলাইকুম, এটি একটি ছোট ভয়েস প্রিভিউ।"
+
 
 
 app = FastAPI(title="Video Harness Studio", version="1.0.0")
@@ -83,6 +112,7 @@ class Settings(BaseModel):
     provider: Literal["auto", "gemini", "openai"] = "auto"
     tts_engine: Literal["edge-tts", "elevenlabs", "gemini-tts"] = "edge-tts"
     tts_model: str = "gemini-3.8-flash-tts"
+    elevenlabs_model: str = "eleven_v3"
     voice: str = ""
     voice_volume: float = Field(default=1.0, ge=0.0, le=3.0)
     bgm_volume: float = Field(default=0.15, ge=0.0, le=2.0)
@@ -136,6 +166,10 @@ class ScriptGenerateRequest(BaseModel):
     provider: Literal["auto", "gemini", "openai"] = "auto"
     secondary_lang: str = "Urdu"
     run_id: str | None = None
+
+
+class VoicePreviewRequest(BaseModel):
+    voice: str = Field(min_length=1, max_length=200)
 
 
 class AudioGenerateRequest(BaseModel):
@@ -281,6 +315,8 @@ def _apply_settings(cfg: AppConfig, s: Settings) -> None:
     cfg.watermark.text = (s.watermark_text or "").strip()
     if s.tts_model.strip():
         cfg.audio.gemini_tts_model = s.tts_model.strip()
+    if s.elevenlabs_model.strip():
+        cfg.audio.elevenlabs_model_id = s.elevenlabs_model.strip()
     if s.bengali_font.strip():
         sub.bengali_font = s.bengali_font.strip()
     if "urdu_font" in fields and s.urdu_font.strip():
@@ -446,6 +482,7 @@ def _default_settings(cfg: AppConfig) -> Settings:
             else "bottom_right"
         ),
         tts_model=cfg.audio.gemini_tts_model,
+        elevenlabs_model=cfg.audio.elevenlabs_model_id,
         bengali_font=sub.bengali_font,
         secondary_font=sub.secondary_font,
         subtitle_fade_ms=sub.fade_in_ms,
@@ -553,6 +590,153 @@ def health() -> dict[str, Any]:
 def api_fonts() -> dict[str, list[dict[str, Any]]]:
     cfg = get_config()
     return _available_fonts(cfg)
+
+
+def _preview_cache_path(cfg: AppConfig, engine: str, voice: str, model: str = "") -> Path:
+    key = f"{engine}|{model}|{voice}|{VOICE_PREVIEW_TEXT}"
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
+    return cfg.output_dir / ".cache" / "tts-previews" / f"{engine}-{digest}.mp3"
+
+
+@app.get("/api/voices")
+def api_voice_catalog() -> dict[str, Any]:
+    return {"elevenlabs_models": ELEVENLABS_MODELS, "edge_voices": EDGE_VOICES}
+
+
+@app.get("/api/voices/elevenlabs")
+def api_elevenlabs_voices() -> dict[str, Any]:
+    cfg = get_config()
+    if not cfg.elevenlabs_api_key:
+        raise HTTPException(status_code=400, detail="ELEVENLABS_API_KEY is not set.")
+    voices: list[dict[str, Any]] = []
+    token: str | None = None
+    for _ in range(10):
+        params: dict[str, Any] = {"page_size": 100}
+        if token:
+            params["next_page_token"] = token
+        try:
+            response = requests.get(
+                "https://api.elevenlabs.io/v2/voices",
+                headers={"xi-api-key": cfg.elevenlabs_api_key},
+                params=params,
+                timeout=30,
+            )
+        except requests.RequestException as exc:
+            raise HTTPException(
+                status_code=502, detail=f"Could not load ElevenLabs voices: {exc}"
+            ) from exc
+        if response.status_code >= 400:
+            detail = ""
+            try:
+                data = response.json()
+                raw = data.get("detail") if isinstance(data, dict) else data
+                detail = (
+                    str(raw.get("message") or raw) if isinstance(raw, dict) else str(raw or "")
+                )
+            except ValueError:
+                detail = (response.text or "").strip()[:500]
+            raise HTTPException(
+                status_code=response.status_code
+                if 400 <= response.status_code < 500
+                else 502,
+                detail=elevenlabs_error_text(response.status_code, detail),
+            )
+        data = response.json()
+        for voice in data.get("voices") or []:
+            if not isinstance(voice, dict) or not voice.get("voice_id"):
+                continue
+            voices.append(
+                {
+                    "voice_id": str(voice["voice_id"]),
+                    "name": str(voice.get("name") or voice["voice_id"]),
+                    "category": voice.get("category") or "",
+                    "description": voice.get("description") or "",
+                    "preview_url": voice.get("preview_url") or "",
+                    "labels": voice.get("labels") or {},
+                    "is_owner": bool(voice.get("is_owner")),
+                }
+            )
+        if not data.get("has_more") or not data.get("next_page_token"):
+            break
+        token = str(data["next_page_token"])
+    return {"voices": voices}
+
+
+@app.post("/api/voices/gemini/preview")
+def api_gemini_voice_preview(payload: VoicePreviewRequest) -> dict[str, Any]:
+    cfg = get_config()
+    cfg.ensure_dirs()
+    voice = payload.voice.strip()
+    if not voice:
+        raise HTTPException(status_code=400, detail="Voice is required.")
+    path = _preview_cache_path(cfg, "gemini", voice, GEMINI_PREVIEW_MODEL)
+    cached = path.is_file()
+    if not cached:
+        try:
+            _gemini_tts_synthesize(
+                [VerseLine(bengali=VOICE_PREVIEW_TEXT)],
+                path,
+                cfg,
+                voice=voice,
+                model=GEMINI_PREVIEW_MODEL,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=502, detail=f"Gemini voice preview failed: {exc}"
+            ) from exc
+    return {
+        "voice": voice,
+        "cached": cached,
+        "audio_url": (
+            f"/api/voices/gemini/preview/{voice}?v={int(path.stat().st_mtime)}"
+        ),
+        "quota": quota_snapshot(cfg),
+    }
+
+
+@app.get("/api/voices/gemini/preview/{voice}")
+def api_get_gemini_voice_preview(voice: str) -> FileResponse:
+    cfg = get_config()
+    path = _preview_cache_path(cfg, "gemini", voice.strip(), GEMINI_PREVIEW_MODEL)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="No cached preview for this voice.")
+    return FileResponse(path, media_type="audio/mpeg", content_disposition_type="inline")
+
+
+@app.post("/api/voices/edge/preview")
+def api_edge_voice_preview(payload: VoicePreviewRequest) -> dict[str, Any]:
+    cfg = get_config()
+    cfg.ensure_dirs()
+    voice = payload.voice.strip()
+    if voice not in {item["id"] for item in EDGE_VOICES}:
+        raise HTTPException(status_code=400, detail="Unknown Edge TTS voice.")
+    path = _preview_cache_path(cfg, "edge", voice)
+    cached = path.is_file()
+    if not cached:
+        try:
+            asyncio.run(
+                _edge_tts_synthesize_async(
+                    VOICE_PREVIEW_TEXT, path, voice, cfg.audio.edge_tts_rate
+                )
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=502, detail=f"Edge TTS voice preview failed: {exc}"
+            ) from exc
+    return {
+        "voice": voice,
+        "cached": cached,
+        "audio_url": f"/api/voices/edge/preview/{voice}?v={int(path.stat().st_mtime)}",
+    }
+
+
+@app.get("/api/voices/edge/preview/{voice}")
+def api_get_edge_voice_preview(voice: str) -> FileResponse:
+    cfg = get_config()
+    path = _preview_cache_path(cfg, "edge", voice.strip())
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="No cached preview for this voice.")
+    return FileResponse(path, media_type="audio/mpeg", content_disposition_type="inline")
 
 
 @app.post("/api/script/generate")

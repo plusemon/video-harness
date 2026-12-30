@@ -376,63 +376,51 @@ export default function PreviewCanvas({
     : 0
 
   return (
-    <section className="flex h-full min-h-0 flex-col bg-ink">
+    <section className="preview-pane">
       {/* Panel header */}
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
-        <div className="flex items-center gap-2">
-          <Film className="w-3.5 h-3.5 text-gold" />
-          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+      <div className="panel-head">
+        <div className="preview-head-left">
+          <span className="head-title">
+            <Film className="h-3.5 w-3.5 shrink-0" />
             {viewMode === 'video' && videoUrl ? 'Rendered Output' : 'Live Preview'}
           </span>
           <span
-            className="chip border border-line bg-panel-2 text-slate-400"
+            className="chip"
             title="Vertical 1080 × 1920 canvas"
           >
             9:16 · 1080p
           </span>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-slate-500">
-          {lines.length ? (
-            <>
-              <PencilLine className="w-3 h-3" />
-              <span>
-                Line <span className="font-semibold text-gold">{activeIndex + 1}</span> /{' '}
-                {lineCount}
-              </span>
-            </>
-          ) : (
-            <span className="text-slate-600">No lines yet</span>
-          )}
-        </div>
+        {lines.length ? (
+          <span className="line-now">
+            <PencilLine className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Line <strong>{activeIndex + 1}</strong> / {lineCount}
+            </span>
+          </span>
+        ) : (
+          <span className="line-now">No lines yet</span>
+        )}
       </div>
 
       {/* Stage */}
       <div className="flex min-h-0 flex-1 flex-col">
         <div
           ref={stageEl}
-          className="relative flex min-h-0 flex-1 items-center justify-center px-4 py-4"
+          className="stage relative"
         >
-          {/* subtle stage glow */}
-          <div
-            className="pointer-events-none absolute inset-0 opacity-70"
-            style={{
-              background:
-                'radial-gradient(ellipse 55% 45% at 50% 42%, rgba(232, 176, 106, 0.07), transparent 70%)',
-            }}
-          ></div>
-
           {/* Loading state over the always-visible preview */}
           {busy && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-ink/80 px-6 text-center backdrop-blur-sm">
-              <Loader2 className="h-7 w-7 animate-spin text-gold" />
-              <p className="text-[12.5px] font-bold text-slate-200">
+            <div className="preview-loading absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-6 text-center">
+              <Loader2 className="h-7 w-7 animate-spin text-accent-text" />
+              <p className="text-[12.5px] font-bold text-fg">
                 {busy === 'script'
                   ? 'Writing your poem…'
                   : busy === 'audio'
                     ? 'Synthesizing voiceover…'
                     : 'Rendering video…'}
               </p>
-              <p className="max-w-[260px] text-[11px] leading-relaxed text-slate-400">
+              <p className="max-w-[260px] text-[11.5px] leading-relaxed text-fg-2">
                 {busy === 'script'
                   ? 'The script will appear in the editor on the right.'
                   : busy === 'audio'
@@ -445,7 +433,7 @@ export default function PreviewCanvas({
           {/* Rendered video player */}
           {viewMode === 'video' && videoUrl ? (
             <div
-              className="relative z-10 shrink-0 overflow-hidden rounded-2xl border border-line bg-black shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)]"
+              className="preview-canvas relative z-10 shrink-0 overflow-hidden"
               style={{ width: canvasW + 'px', height: canvasH + 'px' }}
             >
               <video
@@ -461,7 +449,7 @@ export default function PreviewCanvas({
             /* Live 9:16 mockup */
             <div
               ref={canvasEl}
-              className="relative z-10 shrink-0 overflow-hidden rounded-2xl border border-line bg-[#0f1219] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/5"
+              className="preview-canvas relative z-10 shrink-0 overflow-hidden"
               style={{
                 width: canvasW + 'px',
                 height: canvasH + 'px',
@@ -475,23 +463,11 @@ export default function PreviewCanvas({
                   className="animate-kenburns absolute inset-0 h-full w-full object-cover"
                 />
               ) : (
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 90% 60% at 50% 18%, #28324a 0%, transparent 60%), radial-gradient(ellipse 70% 50% at 20% 90%, #2c2030 0%, transparent 60%), linear-gradient(160deg, #101624 0%, #090b12 55%, #0d0a10 100%)',
-                  }}
-                ></div>
+                <div className="preview-fallback-bg absolute inset-0"></div>
               )}
 
               {/* Vignette + darkening for legibility */}
-              <div
-                className="pointer-events-none absolute inset-0"
-                style={{
-                  background:
-                    'radial-gradient(ellipse 85% 75% at 50% 50%, transparent 35%, rgba(0, 0, 0, 0.55) 100%), linear-gradient(180deg, rgba(0, 0, 0, 0.25) 0%, transparent 25%, transparent 70%, rgba(0, 0, 0, 0.35) 100%)',
-                }}
-              ></div>
+              <div className="preview-vignette pointer-events-none absolute inset-0"></div>
               <div className="preview-grain pointer-events-none absolute inset-0"></div>
 
               {/* Overlay shimmer hint */}
@@ -500,7 +476,7 @@ export default function PreviewCanvas({
                   {particles.map((p, i) => (
                     <span
                       key={i}
-                      className="overlay-particle absolute rounded-full bg-amber-100"
+                      className="overlay-particle absolute rounded-full"
                       style={{
                         left: p.left,
                         top: p.top,
@@ -517,7 +493,7 @@ export default function PreviewCanvas({
               {/* Watermark */}
               {watermarkText && watermarkText.trim() && (
                 <div
-                  className="pointer-events-none absolute select-none whitespace-nowrap text-white"
+                  className="preview-watermark pointer-events-none absolute select-none whitespace-nowrap"
                   style={{
                     ...watermarkStyle,
                     fontFamily: "'DejaVu Sans', sans-serif",
@@ -531,12 +507,12 @@ export default function PreviewCanvas({
 
               {/* Captions — independently positioned on the 1080x1920 canvas */}
               {!hasLine && (
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-[8%] text-center opacity-45">
-                  <PencilLine className="w-5 h-5 text-slate-300" />
-                  <p className="text-[11px] font-medium leading-relaxed text-slate-300">
+                <div className="preview-empty-copy pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-[8%] text-center opacity-45">
+                  <PencilLine className="h-5 w-5" />
+                  <p className="text-[11px] font-medium leading-relaxed">
                     Subtitle preview
                   </p>
-                  <p className="max-w-[80%] text-[10px] leading-relaxed text-slate-400">
+                  <p className="max-w-[80%] text-[10px] leading-relaxed opacity-80">
                     Generate a script or add a line on the right to see it styled here.
                   </p>
                 </div>
@@ -587,7 +563,7 @@ export default function PreviewCanvas({
                             : undefined,
                         filter:
                           shadow > 0
-                            ? `drop-shadow(${shadow * canvasScale}px ${shadow * canvasScale}px 0 rgba(0,0,0,0.5))`
+                            ? `drop-shadow(${shadow * canvasScale}px ${shadow * canvasScale}px 0 var(--preview-caption-shadow))`
                             : undefined,
                       }}
                     >
@@ -601,16 +577,20 @@ export default function PreviewCanvas({
         </div>
 
         {/* Controls under stage */}
-        <div className="shrink-0 px-4 pb-4">
+        <div className="transport-wrap">
           {/* Rendered output actions */}
           {viewMode === 'video' && videoUrl ? (
             <div className="mx-auto flex max-w-[420px] items-center gap-2">
               <a href={downloadHref} className="btn btn-primary flex-1" download>
-                <Download className="w-4 h-4" />
+                <Download className="h-4 w-4" />
                 Download MP4
               </a>
-              <button className="btn btn-secondary" onClick={() => setViewMode('preview')}>
-                <Eye className="w-4 h-4" />
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setViewMode('preview')}
+              >
+                <Eye className="h-4 w-4" />
                 Live preview
               </button>
             </div>
@@ -618,7 +598,7 @@ export default function PreviewCanvas({
             /* Audio scrubber + back-to-video */
             <div className="mx-auto max-w-[420px] space-y-2">
               {audioUrl ? (
-                <div className="flex items-center gap-2.5 rounded-xl border border-line bg-panel px-3 py-2">
+                <div className="transport">
                   <audio
                     ref={audioEl}
                     src={audioUrl}
@@ -636,24 +616,27 @@ export default function PreviewCanvas({
                     ></audio>
                   )}
                   <button
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gold text-ink transition hover:bg-gold-soft"
+                    type="button"
+                    className="play-btn"
                     title={isPlaying ? 'Pause voiceover' : 'Play voiceover'}
+                    aria-label={isPlaying ? 'Pause voiceover' : 'Play voiceover'}
                     onClick={togglePlay}
                   >
                     {isPlaying ? (
-                      <Pause className="w-3.5 h-3.5" />
+                      <Pause className="h-3.5 w-3.5" />
                     ) : (
-                      <Play className="w-3.5 h-3.5 translate-x-[1px]" fill="currentColor" />
+                      <Play className="h-3.5 w-3.5 translate-x-[1px]" fill="currentColor" />
                     )}
                   </button>
                   <button
+                    type="button"
                     className="icon-btn"
                     title="Restart voiceover preview"
                     onClick={restartAudio}
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
+                    <RotateCcw className="h-3.5 w-3.5" />
                   </button>
-                  <div className="relative flex-1">
+                  <div className="min-w-0 flex-1">
                     <input
                       type="range"
                       min="0"
@@ -661,30 +644,29 @@ export default function PreviewCanvas({
                       step="0.01"
                       value={currentTime}
                       className="range"
-                      style={{
-                        background: `linear-gradient(to right, #e8b06a 0%, #e8b06a ${progressPct}%, #232833 ${progressPct}%, #232833 100%)`,
-                      }}
+                      style={{ '--fill': `${progressPct}%` }}
                       aria-label="Voiceover position"
                       onChange={onScrub}
                     />
                   </div>
-                  <span className="shrink-0 font-mono text-[10.5px] text-slate-400">
+                  <span className="transport-time">
                     {fmt(currentTime)} / {fmt(duration)}
                   </span>
                 </div>
               ) : (
-                <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-line/80 bg-panel/40 px-3 py-2.5 text-[11px] text-slate-500">
-                  <Volume2 className="w-3.5 h-3.5" />
+                <div className="empty-transport">
+                  <Volume2 className="h-3.5 w-3.5 shrink-0" />
                   Generate audio to preview the voiceover with synced lines
                 </div>
               )}
 
               {videoUrl && (
                 <button
+                  type="button"
                   className="btn btn-secondary w-full"
                   onClick={() => setViewMode('video')}
                 >
-                  <Layers className="w-4 h-4" />
+                  <Layers className="h-4 w-4" />
                   Back to rendered video
                 </button>
               )}

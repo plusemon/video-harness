@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Image as ImageIcon,
   Music2,
@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   Wand2,
   ChevronDown,
+  Play,
 } from 'lucide-react'
 import {
   CANVAS_H,
@@ -70,6 +71,8 @@ const geminiVoices = [
   ['Sadachbia', 'Lively'],
   ['Sadaltager', 'Knowledgeable'],
   ['Sulafat', 'Warm'],
+  ['bn-in-assistant-1', 'Digital Assistant 1 · bn-IN'],
+  ['bn-in-podcaster-1', 'Podcaster 1 · bn-IN'],
 ]
 
 const engineLabels = {
@@ -77,6 +80,22 @@ const engineLabels = {
   elevenlabs: 'ElevenLabs',
   'gemini-tts': 'Gemini TTS',
 }
+
+const elevenlabsModels = [
+  { value: 'eleven_v3', label: 'Eleven v3 — Bengali supported' },
+  { value: 'eleven_multilingual_v2', label: 'Multilingual v2 — no Bengali' },
+  { value: 'eleven_flash_v2_5', label: 'Flash v2.5 — no Bengali' },
+]
+
+const edgeVoices = [
+  { value: 'bn-BD-NabanitaNeural', label: 'Nabanita — bn-BD (Female)' },
+  { value: 'bn-BD-PradeepNeural', label: 'Pradeep — bn-BD (Male)' },
+  { value: 'bn-IN-BashkarNeural', label: 'Bashkar — bn-IN (Male)' },
+  { value: 'bn-IN-TanishaaNeural', label: 'Tanishaa — bn-IN (Female)' },
+]
+
+const DEFAULT_EDGE_VOICE = 'bn-BD-NabanitaNeural'
+const GEMINI_PREVIEW_MODEL = 'gemini-3.8-flash-lite-tts'
 
 const acceptFor = {
   background: 'image/png,image/jpeg,image/webp',
@@ -87,42 +106,36 @@ const acceptFor = {
 function fillPct(value, min, max) {
   const pct = ((Number(value) - min) / (max - min)) * 100
   const clamped = Math.min(100, Math.max(0, pct))
-  return {
-    background: `linear-gradient(to right, #e8b06a 0%, #e8b06a ${clamped}%, #232833 ${clamped}%, #232833 100%)`,
-  }
+  // The slider track paints its fill width from this CSS variable.
+  return { '--fill': `${clamped}%` }
+}
+
+function Select({ id, value, onChange, children, className = '' }) {
+  return (
+    <span className={`select-wrap ${className}`}>
+      <select id={id} value={value} onChange={onChange} className="field-select">
+        {children}
+      </select>
+      <ChevronDown className="select-chevron h-3.5 w-3.5" />
+    </span>
+  )
 }
 
 function Group({ id, title, icon: Icon, summary, open, onToggle, children }) {
   return (
-    <section className="overflow-hidden rounded-xl border border-line bg-panel-2/40">
+    <section className={`group ${open ? 'open' : ''}`}>
       <button
         type="button"
-        className="flex w-full items-center gap-2 px-3 py-2.5 text-left transition hover:bg-panel-2"
+        className={`group-head ${!open && summary ? '' : 'no-summary'}`}
         onClick={() => onToggle(id)}
         aria-expanded={open}
       >
-        <Icon className={`h-3.5 w-3.5 shrink-0 ${open ? 'text-gold' : 'text-slate-500'}`} />
-        <span
-          className={`shrink-0 text-[10px] font-bold uppercase tracking-[0.14em] ${
-            open ? 'text-slate-300' : 'text-slate-400'
-          }`}
-        >
-          {title}
-        </span>
-        {!open && summary && (
-          <span className="ml-auto min-w-0 truncate text-[10.5px] text-slate-500">
-            {summary}
-          </span>
-        )}
-        <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${
-            open || !summary ? 'ml-auto' : 'ml-1'
-          } ${open ? '' : '-rotate-90'}`}
-        />
+        <Icon className="h-3.5 w-3.5 shrink-0" />
+        <span className="group-title">{title}</span>
+        {!open && summary && <span className="group-summary">{summary}</span>}
+        <ChevronDown className="group-chevron h-3.5 w-3.5" />
       </button>
-      {open && (
-        <div className="space-y-3.5 border-t border-line-soft px-3 py-3.5">{children}</div>
-      )}
+      {open && <div className="group-body">{children}</div>}
     </section>
   )
 }
@@ -141,6 +154,7 @@ export default function SidebarControls({
   onOpenSectionChange,
   onTopicChange,
   onSettingsChange,
+  onQuotaChange,
   onSelectedChange,
   onCaptionTabChange,
   onCaptionChange,
@@ -150,6 +164,48 @@ export default function SidebarControls({
   const bgInput = useRef(null)
   const musicInput = useRef(null)
   const overlayInput = useRef(null)
+  const previewAudioRef = useRef(null)
+
+  const [elevenVoices, setElevenVoices] = useState([])
+  const [elevenLoading, setElevenLoading] = useState(false)
+  const [elevenError, setElevenError] = useState('')
+  const [elevenReload, setElevenReload] = useState(0)
+  const [elevenCustom, setElevenCustom] = useState(false)
+  const [previewBusy, setPreviewBusy] = useState(null)
+  const [previewPlaying, setPreviewPlaying] = useState(null)
+  const [previewError, setPreviewError] = useState('')
+  const [previewNote, setPreviewNote] = useState('')
+
+  useEffect(() => {
+    if (settings.tts_engine !== 'elevenlabs' || !health?.has_elevenlabs_key) return
+    let cancelled = false
+    setElevenLoading(true)
+    setElevenError('')
+    fetch('/api/voices/elevenlabs')
+      .then(async (res) => {
+        const data = await res.json().catch(() => null)
+        if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`)
+        return data
+      })
+      .then((data) => {
+        if (!cancelled) setElevenVoices(data?.voices || [])
+      })
+      .catch((err) => {
+        if (!cancelled) setElevenError(err.message)
+      })
+      .finally(() => {
+        if (!cancelled) setElevenLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [settings.tts_engine, health?.has_elevenlabs_key, elevenReload])
+
+  useEffect(() => {
+    return () => {
+      if (previewAudioRef.current) previewAudioRef.current.pause()
+    }
+  }, [])
 
   const hasLlmKey = health?.has_gemini_key || health?.has_openai_key
   const activeLang = captionTab === 'urdu' ? 'urdu' : 'bengali'
@@ -206,6 +262,7 @@ export default function SidebarControls({
   }
 
   function changeEngine(value) {
+    stopPreview()
     onSettingsChange('tts_engine', value)
     const geminiNames = geminiVoices.map(([name]) => name)
     const current = settings.voice || ''
@@ -216,17 +273,138 @@ export default function SidebarControls({
     }
   }
 
+  function stopPreview() {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause()
+      previewAudioRef.current = null
+    }
+    setPreviewPlaying(null)
+  }
+
+  function playPreviewUrl(url, key) {
+    stopPreview()
+    setPreviewError('')
+    if (!url) {
+      setPreviewError('No preview audio is available for this voice.')
+      return
+    }
+    const audio = new Audio(url)
+    previewAudioRef.current = audio
+    setPreviewPlaying(key)
+    audio.onended = () => {
+      if (previewAudioRef.current === audio) {
+        previewAudioRef.current = null
+        setPreviewPlaying(null)
+      }
+    }
+    audio.onerror = () => {
+      if (previewAudioRef.current === audio) {
+        previewAudioRef.current = null
+        setPreviewPlaying(null)
+        setPreviewError('Could not play the preview audio.')
+      }
+    }
+    audio.play().catch((err) => {
+      setPreviewError(`Could not play the preview audio: ${err?.message || err}`)
+      setPreviewPlaying(null)
+    })
+  }
+
+  function previewElevenlabsVoice() {
+    const selected = elevenVoices.find((v) => v.voice_id === settings.voice)
+    if (!selected?.preview_url) {
+      setPreviewError('This voice has no preview URL. Pick a listed voice.')
+      return
+    }
+    setPreviewNote('')
+    playPreviewUrl(selected.preview_url, `elevenlabs:${selected.voice_id}`)
+  }
+
+  function previewGeminiVoice() {
+    const voice = settings.voice || health?.gemini_tts_voice || 'Sulafat'
+    const key = `gemini:${voice}`
+    if (previewBusy) return
+    setPreviewBusy(key)
+    setPreviewError('')
+    setPreviewNote('')
+    fetch('/api/voices/gemini/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null)
+        if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`)
+        return data
+      })
+      .then((data) => {
+        if (data.quota) onQuotaChange?.(data.quota)
+        setPreviewNote(
+          data.cached
+            ? 'Cached preview played — no quota used.'
+            : "New preview generated — used 1 of today's Draft requests.",
+        )
+        playPreviewUrl(data.audio_url, key)
+      })
+      .catch((err) => setPreviewError(err.message))
+      .finally(() => setPreviewBusy(null))
+  }
+
+  function previewEdgeVoice() {
+    const voice = settings.voice || DEFAULT_EDGE_VOICE
+    const key = `edge:${voice}`
+    if (previewBusy) return
+    setPreviewBusy(key)
+    setPreviewError('')
+    setPreviewNote('')
+    fetch('/api/voices/edge/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null)
+        if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`)
+        return data
+      })
+      .then((data) => {
+        setPreviewNote(
+          data.cached
+            ? 'Cached preview played — no new request.'
+            : 'Preview generated and cached permanently.',
+        )
+        playPreviewUrl(data.audio_url, key)
+      })
+      .catch((err) => setPreviewError(err.message))
+      .finally(() => setPreviewBusy(null))
+  }
+
+  const elevenIsListed = elevenVoices.some((v) => v.voice_id === settings.voice)
+  const elevenIsCustom = elevenCustom || (!!settings.voice && !elevenIsListed)
+  const elevenValue = elevenIsCustom ? '__custom__' : settings.voice || ''
+  const elevenSelected = elevenVoices.find((v) => v.voice_id === settings.voice)
+  const elevenModelSupportsBengali =
+    settings.elevenlabs_model !== 'eleven_multilingual_v2' &&
+    settings.elevenlabs_model !== 'eleven_flash_v2_5'
+  const edgeList =
+    edgeVoices.some((v) => v.value === settings.voice) || !settings.voice
+      ? edgeVoices
+      : [...edgeVoices, { value: settings.voice, label: `${settings.voice} (saved)` }]
+  const geminiDraftQuota = health?.quota?.models?.[GEMINI_PREVIEW_MODEL]
+  const geminiDraftUsed = geminiDraftQuota?.used ?? 0
+  const geminiDraftLimit = health?.quota?.limit ?? 10
+
   return (
-    <aside className="sidebar-controls flex h-full min-h-0 flex-col border-r border-line bg-panel">
-      <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3">
-        <Wand2 className="h-3.5 w-3.5 text-gold" />
-        <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+    <aside className="sidebar-controls panel sidebar">
+      <div className="panel-head">
+        <span className="head-title">
+          <Wand2 className="h-3.5 w-3.5 shrink-0" />
           Controls
         </span>
-        <span className="ml-auto text-[10px] text-slate-500">Open one group at a time</span>
+        <span className="head-note">One group open at a time</span>
       </div>
 
-      <div className="panel-scroll flex-1 space-y-2.5 px-3 py-3">
+      <div className="panel-scroll sidebar-body min-h-0 flex-1">
         {/* Concept */}
         <Group
           id="concept"
@@ -236,7 +414,7 @@ export default function SidebarControls({
           open={openSection === 'concept'}
           onToggle={toggleSection}
         >
-          <div>
+          <div className="field">
             <label className="field-label" htmlFor="topic">
               Topic or mood
             </label>
@@ -251,39 +429,35 @@ export default function SidebarControls({
                 }
               }}
               rows="2"
-              className="field-input resize-none leading-relaxed"
+              className="field-input resize-none"
               placeholder="e.g. একাকীত্ব ও রাতের নীরবতা"
             ></textarea>
-            <p className="mt-1.5 text-[10.5px] leading-relaxed text-slate-500">
-              Use the gold <span className="font-semibold text-slate-400">Generate Script</span>{' '}
-              button at the top to write the poem.
+            <p className="hint">
+              Use the <strong>Generate Script</strong> button in the top bar to write the poem.
             </p>
           </div>
 
-          <div>
+          <div className="field">
             <label className="field-label" htmlFor="provider">
               LLM provider
             </label>
-            <select
+            <Select
               id="provider"
               value={settings.provider}
               onChange={(e) => onSettingsChange('provider', e.target.value)}
-              className="field-select"
             >
               <option value="auto">Auto (Gemini first, then OpenAI)</option>
               <option value="gemini">Gemini</option>
               <option value="openai">OpenAI / compatible</option>
-            </select>
+            </Select>
           </div>
 
           {health && !hasLlmKey && (
-            <p className="flex items-start gap-2 rounded-lg border border-amber-400/15 bg-amber-400/5 px-2.5 py-2 text-[11px] leading-relaxed text-amber-200/80">
-              <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-400/80" />
+            <p className="notice">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
-                No LLM key found in <code className="text-amber-200">.env</code>. Add{' '}
-                <code className="text-amber-200">GEMINI_API_KEY</code> or{' '}
-                <code className="text-amber-200">OPENAI_API_KEY</code>, or write lines manually
-                on the right.
+                No LLM key found in <code>.env</code>. Add <code>GEMINI_API_KEY</code> or{' '}
+                <code>OPENAI_API_KEY</code>, or write lines manually on the right.
               </span>
             </p>
           )}
@@ -298,20 +472,19 @@ export default function SidebarControls({
           open={openSection === 'voice'}
           onToggle={toggleSection}
         >
-          <div>
+          <div className="field">
             <label className="field-label" htmlFor="tts">
               TTS provider
             </label>
-            <select
+            <Select
               id="tts"
               value={settings.tts_engine}
               onChange={(e) => changeEngine(e.target.value)}
-              className="field-select"
             >
               <option value="edge-tts">Edge TTS — free, Bengali neural voice</option>
               <option value="elevenlabs">ElevenLabs — needs API key</option>
               <option value="gemini-tts">Gemini TTS — emotional, style per line</option>
-            </select>
+            </Select>
           </div>
 
           {settings.tts_engine === 'gemini-tts' && (
@@ -330,22 +503,18 @@ export default function SidebarControls({
                       key={model.value}
                       type="button"
                       onClick={() => onSettingsChange('tts_model', model.value)}
-                      className={`rounded-lg border px-2.5 py-2 text-left transition ${
-                        isActive
-                          ? 'border-gold bg-gold/10 text-slate-100'
-                          : 'border-line bg-panel-2 text-slate-400 hover:border-slate-500'
-                      }`}
+                      className={`choice-card ${isActive ? 'is-active' : ''}`}
                       title={model.value}
                     >
                       <span className="block text-[11.5px] font-bold">{model.label}</span>
-                      <span className="block text-[10px] text-slate-500">{model.hint}</span>
+                      <span className="block text-[10px] text-fg-3">{model.hint}</span>
                       <span
                         className={`mt-1 block font-mono text-[10px] ${
                           used >= limit
-                            ? 'text-red-400'
+                            ? 'text-danger'
                             : used >= limit - 2
-                              ? 'text-amber-300'
-                              : 'text-slate-500'
+                              ? 'text-accent-text'
+                              : 'text-fg-3'
                         }`}
                       >
                         today {used}/{limit}
@@ -355,7 +524,7 @@ export default function SidebarControls({
                 })}
               </div>
               {health?.quota?.reset_at && (
-                <p className="text-[10.5px] leading-relaxed text-slate-500">
+                <p className="hint">
                   Counts reset at midnight Pacific (
                   {new Date(health.quota.reset_at).toLocaleTimeString([], {
                     hour: '2-digit',
@@ -368,46 +537,204 @@ export default function SidebarControls({
             </div>
           )}
 
-          <div>
-            <label className="field-label" htmlFor="voice">
-              Voice
-            </label>
-            {settings.tts_engine === 'gemini-tts' ? (
-              <select
-                id="voice"
-                value={settings.voice}
-                onChange={(e) => onSettingsChange('voice', e.target.value)}
-                className="field-select"
+          {settings.tts_engine === 'elevenlabs' && (
+            <div className="field">
+              <label className="field-label" htmlFor="elevenModel">
+                ElevenLabs model
+              </label>
+              <Select
+                id="elevenModel"
+                value={settings.elevenlabs_model || 'eleven_v3'}
+                onChange={(e) => onSettingsChange('elevenlabs_model', e.target.value)}
               >
-                <option value="">Default — {health?.gemini_tts_voice || 'Sulafat'}</option>
-                {geminiVoices.map(([name, mood]) => (
-                  <option key={name} value={name}>
-                    {name} — {mood}
+                {elevenlabsModels.map((model) => (
+                  <option key={model.value} value={model.value}>
+                    {model.label}
                   </option>
                 ))}
-              </select>
+              </Select>
+              {!elevenModelSupportsBengali && (
+                <p className="text-[11.5px] leading-relaxed text-accent-text">
+                  This model does not support Bengali. Choose Eleven v3 for Bangla.
+                </p>
+              )}
+              {health && !health.has_elevenlabs_key && (
+                <p className="text-[11.5px] leading-relaxed text-accent-text">
+                  No ELEVENLABS_API_KEY found in .env.
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="field">
+            <div className="flex items-center justify-between gap-2">
+              <label className="field-label !mb-0" htmlFor="voice">
+                Voice
+              </label>
+              {settings.tts_engine === 'gemini-tts' && (
+                <button
+                  type="button"
+                  onClick={previewGeminiVoice}
+                  disabled={
+                    previewBusy ===
+                    `gemini:${settings.voice || health?.gemini_tts_voice || 'Sulafat'}`
+                  }
+                  className="btn btn-secondary btn-sm"
+                  title="Generate/play a cached short Bangla preview"
+                >
+                  {previewBusy?.startsWith('gemini:') ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Play className="h-3 w-3" />
+                  )}
+                  Preview
+                </button>
+              )}
+              {settings.tts_engine === 'elevenlabs' && (
+                <button
+                  type="button"
+                  onClick={previewElevenlabsVoice}
+                  disabled={!elevenSelected?.preview_url}
+                  className="btn btn-secondary btn-sm"
+                  title="Play the voice's preview_url without generating speech"
+                >
+                  {previewPlaying === `elevenlabs:${elevenSelected?.voice_id}` ? (
+                    <Waves className="h-3 w-3" />
+                  ) : (
+                    <Play className="h-3 w-3" />
+                  )}
+                  Preview
+                </button>
+              )}
+              {settings.tts_engine !== 'gemini-tts' && settings.tts_engine !== 'elevenlabs' && (
+                <button
+                  type="button"
+                  onClick={previewEdgeVoice}
+                  disabled={previewBusy === `edge:${settings.voice || DEFAULT_EDGE_VOICE}`}
+                  className="btn btn-secondary btn-sm"
+                  title="Generate/play a cached short Bangla preview"
+                >
+                  {previewBusy?.startsWith('edge:') ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Play className="h-3 w-3" />
+                  )}
+                  Preview
+                </button>
+              )}
+            </div>
+
+            {settings.tts_engine === 'gemini-tts' ? (
+              <>
+                <Select
+                  id="voice"
+                  value={settings.voice}
+                  onChange={(e) => onSettingsChange('voice', e.target.value)}
+                  className="mt-1.5"
+                >
+                  <option value="">Default — {health?.gemini_tts_voice || 'Sulafat'}</option>
+                  {geminiVoices.map(([name, mood]) => (
+                    <option key={name} value={name}>
+                      {name} — {mood}
+                    </option>
+                  ))}
+                </Select>
+                <p className="hint">
+                  Preview plays one short fixed Bangla sentence using Draft. A new voice preview
+                  uses 1 of today&apos;s Draft quota (today {geminiDraftUsed}/{geminiDraftLimit});
+                  cached previews are free.
+                </p>
+              </>
+            ) : settings.tts_engine === 'elevenlabs' ? (
+              <>
+                <Select
+                  id="voice"
+                  value={elevenValue}
+                  onChange={(e) => {
+                    const value = e.target.value
+                    if (value === '__custom__') {
+                      setElevenCustom(true)
+                    } else {
+                      setElevenCustom(false)
+                      onSettingsChange('voice', value)
+                    }
+                  }}
+                  className="mt-1.5"
+                >
+                  <option value="">Default (from .env)</option>
+                  {elevenLoading && <option value="">Loading voices…</option>}
+                  {elevenVoices.map((voice) => (
+                    <option key={voice.voice_id} value={voice.voice_id}>
+                      {voice.name}
+                      {voice.category ? ` — ${voice.category}` : ''}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom voice ID…</option>
+                </Select>
+                {elevenIsCustom && (
+                  <input
+                    id="voiceCustom"
+                    value={settings.voice}
+                    onChange={(e) => onSettingsChange('voice', e.target.value)}
+                    className="field-input mt-1.5"
+                    placeholder="Paste an ElevenLabs voice ID"
+                  />
+                )}
+                {elevenError && (
+                  <p className="notice mt-2">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1">{elevenError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setElevenReload((n) => n + 1)}
+                      className="shrink-0 font-semibold text-accent-text underline-offset-2 hover:underline"
+                    >
+                      Retry
+                    </button>
+                  </p>
+                )}
+                <p className="hint">
+                  Voices load live from ElevenLabs (default voices may change). Preview plays
+                  preview_url only; nothing is generated.
+                </p>
+              </>
             ) : (
-              <input
-                id="voice"
-                value={settings.voice}
-                onChange={(e) => onSettingsChange('voice', e.target.value)}
-                className="field-input"
-                placeholder={
-                  settings.tts_engine === 'elevenlabs'
-                    ? 'ElevenLabs voice ID (default from .env)'
-                    : 'bn-BD-NabanitaNeural'
-                }
-              />
+              <>
+                <Select
+                  id="voice"
+                  value={settings.voice || DEFAULT_EDGE_VOICE}
+                  onChange={(e) => onSettingsChange('voice', e.target.value)}
+                  className="mt-1.5"
+                >
+                  {edgeList.map((voice) => (
+                    <option key={voice.value} value={voice.value}>
+                      {voice.label}
+                    </option>
+                  ))}
+                </Select>
+                <p className="hint">
+                  All bn-BD and bn-IN Edge voices. Previews are generated once and cached.
+                </p>
+              </>
+            )}
+            {(previewNote || previewError) && (
+              <p
+                className={`text-[11.5px] leading-relaxed ${
+                  previewError ? 'text-danger' : 'text-fg-3'
+                }`}
+              >
+                {previewError || previewNote}
+              </p>
             )}
           </div>
 
-          <div>
+          <div className="field">
             <div className="flex items-center justify-between">
               <label className="field-label !mb-0" htmlFor="voiceVol">
-                <Volume2 className="inline w-3 h-3 -mt-0.5 mr-1 text-slate-500" />
+                <Volume2 className="h-3 w-3" />
                 Voice volume
               </label>
-              <span className="font-mono text-[11px] text-gold">
+              <span className="font-mono text-[11px] text-accent-text">
                 {Number(settings.voice_volume).toFixed(2)}
               </span>
             </div>
@@ -419,7 +746,7 @@ export default function SidebarControls({
               min="0"
               max="2"
               step="0.05"
-              className="range mt-2.5"
+              className="range"
               style={fillPct(settings.voice_volume, 0, 2)}
             />
           </div>
@@ -434,7 +761,7 @@ export default function SidebarControls({
           open={openSection === 'captions'}
           onToggle={toggleSection}
         >
-          <div className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-panel-2 p-1">
+          <div className="segmented">
             {[
               ['bengali', 'Bangla'],
               ['urdu', 'Urdu'],
@@ -446,56 +773,49 @@ export default function SidebarControls({
                   key={lang}
                   type="button"
                   onClick={() => onCaptionTabChange?.(lang)}
-                  className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[11.5px] font-bold transition ${
-                    isActive
-                      ? 'bg-gold/15 text-gold'
-                      : 'text-slate-400 hover:bg-panel-3 hover:text-slate-200'
-                  }`}
+                  className={`segmented-btn ${isActive ? 'is-active' : ''}`}
                 >
                   {label}
-                  {!shown && <span className="text-[9px] font-medium text-slate-500">hidden</span>}
+                  {!shown && <span className="text-[9.5px] font-medium text-fg-3">hidden</span>}
                 </button>
               )
             })}
           </div>
 
-          <label className="flex items-center justify-between rounded-lg border border-line bg-panel-2 px-3 py-2">
-            <span className="text-[11.5px] font-semibold text-slate-300">
-              Show {activeLang === 'urdu' ? 'Urdu' : 'Bangla'} caption
-            </span>
+          <label className="toggle-row">
+            <span>Show {activeLang === 'urdu' ? 'Urdu' : 'Bangla'} caption</span>
             <input
               type="checkbox"
               checked={activeCaption.show}
               onChange={(e) => setCaption('show', e.target.checked)}
-              className="h-4 w-4 accent-[#e8b06a]"
+              className="checkbox"
             />
           </label>
 
-          <div>
+          <div className="field">
             <label className="field-label" htmlFor="capFont">
-              <Type className="inline w-3 h-3 -mt-0.5 mr-1 text-slate-500" />
+              <Type className="h-3 w-3" />
               Font (bundled for libass)
             </label>
-            <select
+            <Select
               id="capFont"
               value={activeCaption.font}
               onChange={(e) => setCaption('font', e.target.value)}
-              className="field-select"
             >
               {activeFonts.map((font) => (
                 <option key={font.name} value={font.name}>
                   {font.label || font.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
-          <div>
+          <div className="field">
             <div className="flex items-center justify-between">
               <label className="field-label !mb-0" htmlFor="capSize">
                 Size
               </label>
-              <span className="font-mono text-[11px] text-gold">
+              <span className="font-mono text-[11px] text-accent-text">
                 {Math.round(activeCaption.size)} px
               </span>
             </div>
@@ -507,20 +827,20 @@ export default function SidebarControls({
               min="12"
               max="160"
               step="1"
-              className="range mt-2.5"
+              className="range"
               style={fillPct(activeCaption.size, 12, 160)}
             />
           </div>
 
-          <div>
-            <label className="field-label">Style presets</label>
+          <div className="field">
+            <span className="field-label">Style presets</span>
             <div className="grid grid-cols-2 gap-1.5">
               {CAPTION_PRESETS.map((preset) => (
                 <button
                   key={preset.name}
                   type="button"
                   onClick={() => onCaptionChange?.(activeLang, preset.patch)}
-                  className="rounded-lg border border-line bg-panel-2 px-2 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:border-gold/40 hover:text-gold"
+                  className="preset-btn"
                 >
                   {preset.name}
                 </button>
@@ -529,48 +849,46 @@ export default function SidebarControls({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <div>
+            <div className="field">
               <label className="field-label" htmlFor="capColor">
                 Text color
               </label>
-              <div className="flex items-center gap-2 rounded-lg border border-line bg-[#0a0c11] px-2 py-1.5">
+              <div className="color-field">
                 <input
                   id="capColor"
                   type="color"
                   value={activeCaption.color}
                   onChange={(e) => setCaption('color', e.target.value.toUpperCase())}
-                  className="h-6 w-8 cursor-pointer rounded border border-line bg-transparent p-0"
                 />
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="font-mono text-[10px] text-fg-3">
                   {activeCaption.color}
                 </span>
               </div>
             </div>
-            <div>
+            <div className="field">
               <label className="field-label" htmlFor="capOutlineColor">
                 Outline color
               </label>
-              <div className="flex items-center gap-2 rounded-lg border border-line bg-[#0a0c11] px-2 py-1.5">
+              <div className="color-field">
                 <input
                   id="capOutlineColor"
                   type="color"
                   value={activeCaption.outline_color}
                   onChange={(e) => setCaption('outline_color', e.target.value.toUpperCase())}
-                  className="h-6 w-8 cursor-pointer rounded border border-line bg-transparent p-0"
                 />
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="font-mono text-[10px] text-fg-3">
                   {activeCaption.outline_color}
                 </span>
               </div>
             </div>
           </div>
 
-          <div>
+          <div className="field">
             <div className="flex items-center justify-between">
               <label className="field-label !mb-0" htmlFor="capOutline">
                 Outline width
               </label>
-              <span className="font-mono text-[11px] text-gold">
+              <span className="font-mono text-[11px] text-accent-text">
                 {Number(activeCaption.outline_width).toFixed(1)} px
               </span>
             </div>
@@ -582,17 +900,17 @@ export default function SidebarControls({
               min="0"
               max="12"
               step="0.1"
-              className="range mt-2.5"
+              className="range"
               style={fillPct(activeCaption.outline_width, 0, 12)}
             />
           </div>
 
-          <div>
+          <div className="field">
             <div className="flex items-center justify-between">
               <label className="field-label !mb-0" htmlFor="capShadow">
                 Shadow
               </label>
-              <span className="font-mono text-[11px] text-gold">
+              <span className="font-mono text-[11px] text-accent-text">
                 {Number(activeCaption.shadow).toFixed(1)} px
               </span>
             </div>
@@ -604,17 +922,17 @@ export default function SidebarControls({
               min="0"
               max="12"
               step="0.1"
-              className="range mt-2.5"
+              className="range"
               style={fillPct(activeCaption.shadow, 0, 12)}
             />
           </div>
 
-          <div>
+          <div className="field">
             <div className="flex items-center justify-between">
               <label className="field-label !mb-0" htmlFor="capOpacity">
                 Opacity
               </label>
-              <span className="font-mono text-[11px] text-gold">
+              <span className="font-mono text-[11px] text-accent-text">
                 {Math.round(Number(activeCaption.opacity) * 100)}%
               </span>
             </div>
@@ -626,27 +944,27 @@ export default function SidebarControls({
               min="0"
               max="1"
               step="0.01"
-              className="range mt-2.5"
+              className="range"
               style={fillPct(activeCaption.opacity, 0, 1)}
             />
           </div>
 
-          <div className="space-y-2 rounded-lg border border-line bg-panel-2 p-2.5">
+          <div className="subpanel space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="field-label !mb-0">
-                Position <span className="text-[10px] text-slate-500">(1080×1920)</span>
+                Position <span className="text-[10.5px] font-normal text-fg-3">(1080×1920)</span>
               </span>
               <div className="flex gap-1">
                 <button
                   type="button"
-                  className="btn btn-ghost !px-2 !py-1 !text-[10.5px]"
+                  className="btn btn-ghost btn-sm !px-2"
                   onClick={centerCaption}
                 >
                   Center
                 </button>
                 <button
                   type="button"
-                  className="btn btn-ghost !px-2 !py-1 !text-[10.5px]"
+                  className="btn btn-ghost btn-sm !px-2"
                   onClick={resetCaption}
                 >
                   Reset
@@ -654,7 +972,7 @@ export default function SidebarControls({
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <label className="flex items-center gap-1.5 text-[10.5px] text-slate-500">
+              <label className="flex items-center gap-1.5 text-[11px] text-fg-3">
                 X
                 <input
                   type="number"
@@ -663,10 +981,10 @@ export default function SidebarControls({
                   step="1"
                   value={Math.round(activeGeo.x)}
                   onChange={(e) => setCaptionPosition(e.target.value, activeGeo.y)}
-                  className="field-input !px-2 !py-1.5 !text-[11px]"
+                  className="field-input !h-8 !px-2 !text-[11px]"
                 />
               </label>
-              <label className="flex items-center gap-1.5 text-[10.5px] text-slate-500">
+              <label className="flex items-center gap-1.5 text-[11px] text-fg-3">
                 Y
                 <input
                   type="number"
@@ -675,21 +993,21 @@ export default function SidebarControls({
                   step="1"
                   value={Math.round(activeGeo.y)}
                   onChange={(e) => setCaptionPosition(activeGeo.x, e.target.value)}
-                  className="field-input !px-2 !py-1.5 !text-[11px]"
+                  className="field-input !h-8 !px-2 !text-[11px]"
                 />
               </label>
             </div>
-            <p className="text-[10px] leading-relaxed text-slate-500">
+            <p className="text-[11px] leading-relaxed text-fg-3">
               Drag the caption directly on the preview, or type canvas coordinates above.
             </p>
           </div>
 
-          <div>
+          <div className="field">
             <div className="flex items-center justify-between">
               <label className="field-label !mb-0" htmlFor="capFade">
                 Fade duration
               </label>
-              <span className="font-mono text-[11px] text-gold">
+              <span className="font-mono text-[11px] text-accent-text">
                 {activeCaption.fade_ms} ms
               </span>
             </div>
@@ -701,7 +1019,7 @@ export default function SidebarControls({
               min="0"
               max="1500"
               step="50"
-              className="range mt-2.5"
+              className="range"
               style={fillPct(activeCaption.fade_ms, 0, 1500)}
             />
           </div>
@@ -716,20 +1034,21 @@ export default function SidebarControls({
           open={openSection === 'background'}
           onToggle={toggleSection}
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="section-title">
-              <ImageIcon className="w-3.5 h-3.5 text-gold" />
+              <ImageIcon className="h-3.5 w-3.5" />
               <span>Background</span>
             </div>
             <button
-              className="btn btn-ghost !px-2 !py-1 !text-[11px]"
+              type="button"
+              className="btn btn-ghost btn-sm"
               disabled={uploading === 'background'}
               onClick={() => trigger(bgInput)}
             >
               {uploading === 'background' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Upload className="w-3.5 h-3.5" />
+                <Upload className="h-3.5 w-3.5" />
               )}
               Upload
             </button>
@@ -742,40 +1061,34 @@ export default function SidebarControls({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="thumb-grid">
             <button
-              className={`group relative flex aspect-[9/14] items-center justify-center rounded-lg border border-dashed border-line bg-panel-2 text-slate-500 transition hover:border-slate-500 hover:text-slate-300 ${
-                !selected.background
-                  ? '!border-gold/70 !text-gold ring-2 ring-gold/25'
-                  : ''
-              }`}
+              type="button"
+              className={`thumb thumb-none ${!selected.background ? 'is-selected' : ''}`}
               title="No background image (moody gradient)"
               onClick={() => onSelectedChange('background', null)}
             >
-              <Ban className="w-4 h-4" />
+              <Ban className="h-4 w-4" />
               <span className="absolute bottom-1 text-[9px] font-semibold">None</span>
             </button>
 
             {assets.background.map((asset) => (
               <button
                 key={asset.name}
-                className={`group relative aspect-[9/14] overflow-hidden rounded-lg border border-line bg-panel-2 transition hover:border-slate-500 ${
-                  selected.background === asset.name
-                    ? 'border-gold ring-2 ring-gold/40'
-                    : ''
-                }`}
+                type="button"
+                className={`thumb ${selected.background === asset.name ? 'is-selected' : ''}`}
                 title={asset.name}
                 onClick={() => onSelectedChange('background', asset.name)}
               >
                 <img
                   src={asset.url}
                   alt={asset.name}
-                  className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                  className="h-full w-full object-cover"
                   loading="lazy"
                 />
                 {selected.background === asset.name && (
-                  <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-gold text-ink">
-                    <Check className="w-2.5 h-2.5" strokeWidth={3.5} />
+                  <span className="thumb-check">
+                    <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
                   </span>
                 )}
               </button>
@@ -783,27 +1096,28 @@ export default function SidebarControls({
           </div>
 
           {!assets.background.length && (
-            <p className="text-[11px] leading-relaxed text-slate-500">
+            <p className="hint">
               No background images yet. Upload a JPG, PNG or WebP (9:16 works best).
             </p>
           )}
 
           <div className="h-px bg-line-soft"></div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="section-title">
-              <Music2 className="w-3.5 h-3.5 text-gold" />
+              <Music2 className="h-3.5 w-3.5" />
               <span>Background Music</span>
             </div>
             <button
-              className="btn btn-ghost !px-2 !py-1 !text-[11px]"
+              type="button"
+              className="btn btn-ghost btn-sm"
               disabled={uploading === 'music'}
               onClick={() => trigger(musicInput)}
             >
               {uploading === 'music' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Upload className="w-3.5 h-3.5" />
+                <Upload className="h-3.5 w-3.5" />
               )}
               Upload
             </button>
@@ -816,10 +1130,9 @@ export default function SidebarControls({
             />
           </div>
 
-          <select
+          <Select
             value={selected.music ?? ''}
             onChange={(e) => onSelectedChange('music', e.target.value || null)}
-            className="field-select"
           >
             <option value="">None — voice only</option>
             {assets.music.map((asset) => (
@@ -827,21 +1140,21 @@ export default function SidebarControls({
                 {asset.name}
               </option>
             ))}
-          </select>
+          </Select>
           {!assets.music.length && (
-            <p className="text-[11px] text-slate-500">
-              Drop in an <code className="text-slate-400">.mp3</code> track to mix under the
+            <p className="hint">
+              Drop in an <code className="font-mono text-fg-2">.mp3</code> track to mix under the
               voiceover.
             </p>
           )}
 
-          <div>
+          <div className="field">
             <div className="flex items-center justify-between">
               <label className="field-label !mb-0" htmlFor="bgmVol">
-                <Waves className="inline w-3 h-3 -mt-0.5 mr-1 text-slate-500" />
+                <Waves className="h-3 w-3" />
                 BGM volume
               </label>
-              <span className="font-mono text-[11px] text-gold">
+              <span className="font-mono text-[11px] text-accent-text">
                 {Number(settings.bgm_volume).toFixed(2)}
               </span>
             </div>
@@ -853,17 +1166,17 @@ export default function SidebarControls({
               min="0"
               max="1"
               step="0.01"
-              className="range mt-2.5"
+              className="range"
               style={fillPct(settings.bgm_volume, 0, 1)}
             />
           </div>
 
-          <div>
+          <div className="field">
             <div className="flex items-center justify-between">
               <label className="field-label !mb-0" htmlFor="fadeOut">
                 BGM fade-out duration
               </label>
-              <span className="font-mono text-[11px] text-gold">
+              <span className="font-mono text-[11px] text-accent-text">
                 {Number(settings.bgm_fade_out_sec).toFixed(2)}s
               </span>
             </div>
@@ -875,27 +1188,28 @@ export default function SidebarControls({
               min="0"
               max="10"
               step="0.25"
-              className="range mt-2.5"
+              className="range"
               style={fillPct(settings.bgm_fade_out_sec, 0, 10)}
             />
           </div>
 
           <div className="h-px bg-line-soft"></div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="section-title">
-              <Film className="w-3.5 h-3.5 text-gold" />
+              <Film className="h-3.5 w-3.5" />
               <span>Particle Overlay</span>
             </div>
             <button
-              className="btn btn-ghost !px-2 !py-1 !text-[11px]"
+              type="button"
+              className="btn btn-ghost btn-sm"
               disabled={uploading === 'overlay'}
               onClick={() => trigger(overlayInput)}
             >
               {uploading === 'overlay' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Upload className="w-3.5 h-3.5" />
+                <Upload className="h-3.5 w-3.5" />
               )}
               Upload
             </button>
@@ -908,24 +1222,22 @@ export default function SidebarControls({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="thumb-grid">
             <button
-              className={`relative flex aspect-[9/14] items-center justify-center rounded-lg border border-dashed border-line bg-panel-2 text-slate-500 transition hover:border-slate-500 hover:text-slate-300 ${
-                !selected.overlay ? '!border-gold/70 !text-gold ring-2 ring-gold/25' : ''
-              }`}
+              type="button"
+              className={`thumb thumb-none ${!selected.overlay ? 'is-selected' : ''}`}
               title="No particle overlay"
               onClick={() => onSelectedChange('overlay', null)}
             >
-              <Ban className="w-4 h-4" />
+              <Ban className="h-4 w-4" />
               <span className="absolute bottom-1 text-[9px] font-semibold">None</span>
             </button>
 
             {assets.overlay.map((asset) => (
               <button
                 key={asset.name}
-                className={`group relative aspect-[9/14] overflow-hidden rounded-lg border border-line bg-panel-2 transition hover:border-slate-500 ${
-                  selected.overlay === asset.name ? 'border-gold ring-2 ring-gold/40' : ''
-                }`}
+                type="button"
+                className={`thumb ${selected.overlay === asset.name ? 'is-selected' : ''}`}
                 title={asset.name}
                 onClick={() => onSelectedChange('overlay', asset.name)}
               >
@@ -937,13 +1249,11 @@ export default function SidebarControls({
                   preload="metadata"
                 ></video>
                 {selected.overlay === asset.name && (
-                  <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-gold text-ink">
-                    <Check className="w-2.5 h-2.5" strokeWidth={3.5} />
+                  <span className="thumb-check">
+                    <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
                   </span>
                 )}
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/80 to-transparent px-1 pb-1 pt-3 text-left text-[9px] text-slate-200">
-                  {asset.name}
-                </span>
+                <span className="thumb-name">{asset.name}</span>
               </button>
             ))}
           </div>
@@ -958,7 +1268,7 @@ export default function SidebarControls({
           open={openSection === 'watermark'}
           onToggle={toggleSection}
         >
-          <div>
+          <div className="field">
             <label className="field-label" htmlFor="wm">
               Watermark text
             </label>
@@ -971,22 +1281,21 @@ export default function SidebarControls({
             />
           </div>
 
-          <div>
+          <div className="field">
             <label className="field-label" htmlFor="wmPos">
               Watermark corner
             </label>
-            <select
+            <Select
               id="wmPos"
               value={settings.watermark_position}
               onChange={(e) => onSettingsChange('watermark_position', e.target.value)}
-              className="field-select"
             >
               {positions.map((pos) => (
                 <option key={pos.value} value={pos.value}>
                   {pos.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </Group>
       </div>

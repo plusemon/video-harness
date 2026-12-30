@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import {
   Plus,
   Trash2,
@@ -21,6 +21,8 @@ export default function ScriptEditor({
   onActiveIndexChange,
 }) {
   const listEl = useRef(null)
+  // Which optional fields are open, per line index: { [i]: { urdu, style } }.
+  const [expanded, setExpanded] = useState({})
 
   function select(i) {
     onActiveIndexChange(Math.min(Math.max(0, i), Math.max(0, lines.length - 1)))
@@ -50,6 +52,7 @@ export default function ScriptEditor({
   function removeLine(i) {
     const next = lines.filter((_, idx) => idx !== i)
     onLinesChange(next)
+    setExpanded({})
     if (activeIndex >= next.length) {
       onActiveIndexChange(Math.max(0, next.length - 1))
     } else if (i < activeIndex) {
@@ -63,6 +66,7 @@ export default function ScriptEditor({
     const arr = [...lines]
     ;[arr[i], arr[j]] = [arr[j], arr[i]]
     onLinesChange(arr)
+    setExpanded({})
     if (activeIndex === i) onActiveIndexChange(j)
     else if (activeIndex === j) onActiveIndexChange(i)
   }
@@ -76,248 +80,303 @@ export default function ScriptEditor({
     updateLine(i, { [key]: Number.isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : 0 })
   }
 
+  function toggleField(i, key) {
+    setExpanded((prev) => ({
+      ...prev,
+      [i]: { ...(prev[i] || {}), [key]: !prev[i]?.[key] },
+    }))
+  }
+
   return (
-    <aside className="flex h-full min-h-0 flex-col border-l border-line bg-panel">
+    <aside className="script-pane panel">
       {/* Header */}
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-4">
-        <div className="flex items-center gap-2">
-          <ListMusic className="w-3.5 h-3.5 text-gold" />
-          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-            Script & Timeline
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[10.5px] text-slate-500">
+      <div className="panel-head">
+        <span className="head-title">
+          <ListMusic className="h-3.5 w-3.5 shrink-0" />
+          Script &amp; Timeline
+        </span>
+        <div className="head-right">
+          <span className="panel-count">
             {lines.length} {lines.length === 1 ? 'line' : 'lines'}
           </span>
           <button
-            className="btn btn-secondary !px-2.5 !py-1 !text-[11px]"
+            type="button"
+            className="btn btn-secondary btn-sm"
             title="Add a new script line"
             onClick={addLine}
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="h-3.5 w-3.5" />
             Add line
           </button>
         </div>
       </div>
 
       {/* Scrollable list */}
-      <div ref={listEl} className="panel-scroll min-h-0 flex-1 space-y-2.5 px-3 py-3">
-        {/* Empty state */}
+      <div ref={listEl} className="panel-scroll script-list min-h-0 flex-1">
         {!lines.length && (
-          <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-line bg-panel-2/60 px-5 py-10 text-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-panel-2">
-              <FileText className="w-5 h-5 text-slate-500" />
+          <div className="empty-card">
+            <div className="empty-icon">
+              <FileText className="h-5 w-5" />
             </div>
-            <div className="space-y-1.5">
-              <h3 className="text-[13px] font-bold text-slate-200">No script yet</h3>
-              <p className="text-[11.5px] leading-relaxed text-slate-500">
-                Enter a topic on the left and hit{' '}
-                <span className="inline-flex items-center gap-1 font-semibold text-gold">
-                  <Sparkles className="w-3 h-3" /> Generate Script</span
-                >, or build the lines by hand.
+            <div className="space-y-1">
+              <h3 className="text-[13px] font-bold text-fg">No script yet</h3>
+              <p className="max-w-[250px] text-[11.5px] leading-relaxed text-fg-3">
+                Enter a topic on the left and use{' '}
+                <span className="inline-flex items-center gap-1 font-semibold text-accent-text">
+                  <Sparkles className="h-3 w-3" /> Generate Script
+                </span>{' '}
+                in the top bar, or build the lines by hand.
               </p>
             </div>
-            <button className="btn btn-secondary !mt-1" onClick={addLine}>
-              <Plus className="w-4 h-4" />
+            <button type="button" className="btn btn-secondary btn-sm" onClick={addLine}>
+              <Plus className="h-3.5 w-3.5" />
               Add first line
             </button>
           </div>
         )}
 
-        {/* Line cards */}
-        {lines.map((line, i) => (
-          <article
-            key={i}
-            data-line-card=""
-            className={`group rounded-xl border bg-panel-2/80 transition ${
-              activeIndex === i
-                ? 'border-gold/55 shadow-[0_0_0_1px_rgba(232,176,106,0.15),0_10px_30px_-16px_rgba(232,176,106,0.35)] bg-[#14161f]'
-                : 'border-line hover:border-[#2b3140]'
-            }`}
-            onFocus={() => select(i)}
-            onClick={() => select(i)}
-          >
-            {/* Card top bar */}
-            <div className="flex items-center gap-2 border-b border-line-soft px-3 py-2">
-              <button
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold transition ${
-                  activeIndex === i
-                    ? 'bg-gold text-ink'
-                    : 'bg-panel-3 text-slate-400 hover:text-slate-200'
-                }`}
-                title={'Preview line ' + (i + 1)}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  select(i)
-                }}
-              >
-                {String(i + 1).padStart(2, '0')}
-              </button>
+        {lines.map((line, i) => {
+          const open = expanded[i] || {}
+          const hasUrdu = !!(line.urdu || '').trim()
+          const hasStyle = !!(line.style || '').trim()
+          return (
+            <article
+              key={i}
+              data-line-card=""
+              className={`line-card ${activeIndex === i ? 'active' : ''}`}
+              onFocus={() => select(i)}
+              onClick={() => select(i)}
+            >
+              {/* Card top bar */}
+              <div className="card-top">
+                <button
+                  type="button"
+                  className="line-index"
+                  title={'Preview line ' + (i + 1)}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    select(i)
+                  }}
+                >
+                  {String(i + 1).padStart(2, '0')}
+                </button>
 
-              <div className="flex flex-1 items-center justify-end gap-1.5">
-                <Clock3 className="mr-0.5 h-3 w-3 shrink-0 text-slate-600" />
-                <input
-                  value={line.start}
-                  onChange={(e) =>
-                    updateLine(i, {
-                      start: e.target.value === '' ? '' : Number(e.target.value),
-                    })
-                  }
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  className="time-input"
-                  title="Start time (seconds)"
-                  aria-label="Start time in seconds"
-                  onBlur={() => onNumericBlur(line, i, 'start')}
-                  onClick={(e) => e.stopPropagation()}
-                />
-                <span className="text-[10px] text-slate-600">→</span>
-                <input
-                  value={line.end}
-                  onChange={(e) =>
-                    updateLine(i, {
-                      end: e.target.value === '' ? '' : Number(e.target.value),
-                    })
-                  }
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  className="time-input"
-                  title="End time (seconds)"
-                  aria-label="End time in seconds"
-                  onBlur={() => onNumericBlur(line, i, 'end')}
-                  onClick={(e) => e.stopPropagation()}
-                />
+                <div className="times">
+                  <Clock3 className="h-3 w-3 shrink-0" />
+                  <input
+                    value={line.start}
+                    onChange={(e) =>
+                      updateLine(i, {
+                        start: e.target.value === '' ? '' : Number(e.target.value),
+                      })
+                    }
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    className="time-input"
+                    title="Start time (seconds)"
+                    aria-label="Start time in seconds"
+                    onBlur={() => onNumericBlur(line, i, 'start')}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                  <span className="time-arrow">→</span>
+                  <input
+                    value={line.end}
+                    onChange={(e) =>
+                      updateLine(i, {
+                        end: e.target.value === '' ? '' : Number(e.target.value),
+                      })
+                    }
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    className="time-input"
+                    title="End time (seconds)"
+                    aria-label="End time in seconds"
+                    onBlur={() => onNumericBlur(line, i, 'end')}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </div>
+
+                <div className="card-tools">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={i === 0}
+                    title="Move line up"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      moveLine(i, -1)
+                    }}
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={i === lines.length - 1}
+                    title="Move line down"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      moveLine(i, 1)
+                    }}
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-danger"
+                    title="Remove line"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      removeLine(i)
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center gap-0.5 border-l border-line-soft pl-1.5">
-                <button
-                  className="icon-btn !h-6 !w-6"
-                  disabled={i === 0}
-                  title="Move line up"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    moveLine(i, -1)
-                  }}
-                >
-                  <ArrowUp className="w-3 h-3" />
-                </button>
-                <button
-                  className="icon-btn !h-6 !w-6"
-                  disabled={i === lines.length - 1}
-                  title="Move line down"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    moveLine(i, 1)
-                  }}
-                >
-                  <ArrowDown className="w-3 h-3" />
-                </button>
-                <button
-                  className="icon-btn icon-btn-danger !h-6 !w-6"
-                  title="Remove line"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    removeLine(i)
-                  }}
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            </div>
-
-            {/* Text fields */}
-            <div className="space-y-2 px-3 pb-3 pt-2.5">
-              <div>
-                <label className="mb-1 flex items-center justify-between text-[9.5px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                  <span className="flex items-center gap-1">
-                    <Languages className="w-2.5 h-2.5" /> Bengali
-                  </span>
-                  <span className="font-mono font-medium normal-case tracking-normal text-slate-600">
-                    {(line.bengali || '').length} chars
-                  </span>
-                </label>
+              {/* Always-visible Bengali line + optional Urdu / delivery style */}
+              <div className="card-body">
+                <div className="field-head">
+                  <span className="field-caption">Bengali</span>
+                  <span className="char-count">{(line.bengali || '').length} chars</span>
+                </div>
                 <textarea
                   value={line.bengali}
                   onChange={(e) => updateLine(i, { bengali: e.target.value })}
-                  rows="2"
+                  rows="1"
                   lang="bn"
                   dir="ltr"
+                  spellCheck="false"
                   className="line-textarea font-bengali"
                   placeholder="বাংলা কবিতার লাইন লিখুন…"
                   onClick={(e) => e.stopPropagation()}
-                ></textarea>
-              </div>
-
-              <div>
-                <label className="mb-1 flex items-center justify-between text-[9.5px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                  <span>Urdu translation</span>
-                  <span className="font-mono font-medium normal-case tracking-normal text-slate-600">
-                    {(line.urdu || '').length} chars
-                  </span>
-                </label>
-                <textarea
-                  value={line.urdu}
-                  onChange={(e) => updateLine(i, { urdu: e.target.value })}
-                  rows="2"
-                  lang="ur"
-                  dir="rtl"
-                  className="line-textarea font-urdu !text-right urdu-input"
-                  placeholder="اردو ترجمہ لکھیں…"
-                  onClick={(e) => e.stopPropagation()}
-                ></textarea>
-              </div>
-
-              <div>
-                <label
-                  className="mb-1 flex items-center justify-between text-[9.5px] font-bold uppercase tracking-[0.12em] text-slate-500"
-                  htmlFor={`style-${i}`}
-                >
-                  <span className="flex items-center gap-1">
-                    <Mic2 className="w-2.5 h-2.5" /> Delivery style (Gemini TTS)
-                  </span>
-                </label>
-                <input
-                  id={`style-${i}`}
-                  value={line.style || ''}
-                  onChange={(e) => updateLine(i, { style: e.target.value })}
-                  type="text"
-                  dir="ltr"
-                  className="line-textarea !min-h-0 !py-2 font-mono text-[11.5px]"
-                  placeholder="e.g. warm, slow storytelling — leave empty for plain TTS"
-                  onClick={(e) => e.stopPropagation()}
                 />
-              </div>
-            </div>
-          </article>
-        ))}
 
-        {/* Add line dashed button below list */}
+                <div className="disclosure-row">
+                  <button
+                    type="button"
+                    className="disclosure"
+                    aria-expanded={!!open.urdu}
+                    aria-controls={`urdu-${i}`}
+                    title="Edit Urdu translation"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      toggleField(i, 'urdu')
+                    }}
+                  >
+                    <Languages className="h-3.5 w-3.5 shrink-0" />
+                    <span>Urdu translation</span>
+                    {hasUrdu && !open.urdu && (
+                      <i className="has-value" aria-hidden="true"></i>
+                    )}
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-3 w-3 shrink-0"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className="disclosure"
+                    aria-expanded={!!open.style}
+                    aria-controls={`style-${i}`}
+                    title="Edit delivery style for Gemini TTS"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      toggleField(i, 'style')
+                    }}
+                  >
+                    <Mic2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>Delivery style</span>
+                    {hasStyle && !open.style && (
+                      <i className="has-value" aria-hidden="true"></i>
+                    )}
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-3 w-3 shrink-0"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                </div>
+
+                {open.urdu && (
+                  <div className="extra-field">
+                    <div className="field-head">
+                      <label className="field-caption" htmlFor={`urdu-${i}`}>
+                        Urdu translation
+                      </label>
+                      <span className="char-count">{(line.urdu || '').length} chars</span>
+                    </div>
+                    <textarea
+                      id={`urdu-${i}`}
+                      value={line.urdu}
+                      onChange={(e) => updateLine(i, { urdu: e.target.value })}
+                      rows="1"
+                      lang="ur"
+                      dir="rtl"
+                      spellCheck="false"
+                      className="line-textarea font-urdu urdu-input"
+                      placeholder="اردو ترجمہ لکھیں…"
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  </div>
+                )}
+
+                {open.style && (
+                  <div className="extra-field">
+                    <div className="field-head">
+                      <label className="field-caption" htmlFor={`style-${i}`}>
+                        Delivery style (Gemini TTS)
+                      </label>
+                    </div>
+                    <input
+                      id={`style-${i}`}
+                      value={line.style || ''}
+                      onChange={(e) => updateLine(i, { style: e.target.value })}
+                      type="text"
+                      dir="ltr"
+                      className="field-input !h-8 !text-[11.5px]"
+                      placeholder="e.g. warm, slow storytelling — empty for plain TTS"
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  </div>
+                )}
+              </div>
+            </article>
+          )
+        })}
+
         {lines.length > 0 && (
-          <button
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line py-2.5 text-[11.5px] font-semibold text-slate-500 transition hover:border-gold/40 hover:bg-gold/5 hover:text-gold"
-            onClick={addLine}
-          >
-            <Plus className="w-3.5 h-3.5" />
+          <button type="button" className="add-dashed" onClick={addLine}>
+            <Plus className="h-3.5 w-3.5" />
             Add another line
           </button>
         )}
       </div>
 
       {/* Footer hint */}
-      <div
-        className={`flex shrink-0 items-start gap-2 border-t px-4 py-2.5 text-[10.5px] leading-relaxed ${
-          dirty
-            ? 'border-amber-400/20 bg-amber-400/5 text-amber-200/80'
-            : 'border-line text-slate-500'
-        }`}
-      >
+      <div className={`script-foot ${dirty ? 'is-dirty' : ''}`}>
         {dirty ? (
-          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-400/80" />
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         ) : (
-          <Clock3 className="mt-0.5 h-3 w-3 shrink-0 text-slate-600" />
+          <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         )}
         <p>
           {dirty ? (
@@ -328,8 +387,7 @@ export default function ScriptEditor({
           ) : (
             <>
               Edit text, order and timestamps freely. Changes are baked in when you run{' '}
-              <span className="font-semibold text-slate-400">Generate Voice</span> or{' '}
-              <span className="font-semibold text-slate-400">Render</span>.
+              <strong>Generate Voice</strong> or <strong>Render</strong>.
             </>
           )}
         </p>

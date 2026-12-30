@@ -60,11 +60,18 @@ OpenAI-compatible endpoints). ElevenLabs is optional — Edge TTS works free.
 
 ### Voiceover engines
 
-- **Edge TTS** (default) — free Bengali neural voice.
-- **ElevenLabs** — needs `ELEVENLABS_API_KEY` (+ `ELEVENLABS_VOICE_ID`).
+- **Edge TTS** (default) — free Bengali neural voice; all bn-BD and bn-IN voices
+  are selectable with cached previews.
+- **ElevenLabs** — needs `ELEVENLABS_API_KEY`. Voices load from `GET /v2/voices`
+  through the backend (default voices are expiry-prone, so none are hardcoded);
+  pick a listed voice, a custom voice ID, or play its `preview_url`. Use
+  `eleven_v3` for Bengali (`eleven_multilingual_v2` does not support Bengali).
+  Voice Library voices require a paid plan to use via the API.
 - **Gemini TTS** — reuses `GEMINI_API_KEY`; one request per script, one part per
   line with its own `style` direction. Pick **Final** (`gemini-3.8-flash-tts`,
   best emotion) or **Draft** (`gemini-3.8-flash-lite-tts`) in the studio.
+  Voice previews use one fixed Bangla sentence with Draft and are cached
+  permanently (a new preview costs 1 Draft request).
 
 Gemini's free tier allows **10 requests per day per model**, resetting at
 midnight Pacific. The studio shows today's count for each model and never
@@ -119,6 +126,9 @@ Uploaded assets are stored in `assets/backgrounds/`, `assets/bg_music/` and
 | Method & route | Purpose |
 | --- | --- |
 | `GET /api/health` | Server status, configured keys, UI defaults |
+| `GET /api/voices/elevenlabs` | List ElevenLabs voices (server-side API key) |
+| `POST /api/voices/gemini/preview` | Generate/cache a Gemini Draft voice preview |
+| `POST /api/voices/edge/preview` | Generate/cache an Edge TTS voice preview |
 | `POST /api/script/generate` | Generate 6–8 line bilingual script from topic |
 | `GET /api/assets` / `POST /api/assets/upload` | List / upload background, music, overlay |
 | `POST /api/audio/generate` | Synthesize voiceover + derive timestamps |

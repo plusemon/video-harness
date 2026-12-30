@@ -13,6 +13,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
+from audio import elevenlabs_error_text
 from config import AppConfig
 from server import (
     LineInput,
@@ -20,6 +21,7 @@ from server import (
     _apply_settings,
     _available_fonts,
     _lines_payload,
+    _preview_cache_path,
     _resolve_asset,
     _safe_asset_name,
     _segments_from_lines,
@@ -208,6 +210,37 @@ class TestServerHelpers(unittest.TestCase):
         )
         self.assertEqual(payload[0]["style"], "warm")
         self.assertEqual(payload[0]["bengali"], "লাইন")
+
+    def test_elevenlabs_model_flows_and_defaults_to_bengali_capable_v3(self) -> None:
+        cfg = AppConfig()
+        self.assertEqual(cfg.audio.elevenlabs_model_id, "eleven_v3")
+        _apply_settings(cfg, Settings(elevenlabs_model="eleven_multilingual_v2"))
+        self.assertEqual(cfg.audio.elevenlabs_model_id, "eleven_multilingual_v2")
+
+    def test_elevenlabs_library_error_has_free_plan_message(self) -> None:
+        message = elevenlabs_error_text(
+            403, "Voice Library voices are not available on the free plan"
+        )
+        self.assertIn("Voice Library", message)
+        self.assertIn("free plan", message)
+        self.assertIn("custom voice ID", message)
+        self.assertNotIn("free plan", elevenlabs_error_text(401, "invalid api key"))
+
+    def test_preview_cache_path_is_stable_and_scoped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = AppConfig(
+                assets_dir=Path(tmp) / "assets",
+                bgm_dir=Path(tmp) / "assets" / "bg_music",
+                overlays_dir=Path(tmp) / "assets" / "overlays",
+                output_dir=Path(tmp) / "output",
+                temp_dir=Path(tmp) / "output" / ".tmp",
+            )
+            first = _preview_cache_path(cfg, "gemini", "Sulafat", "gemini-3.8-flash-lite-tts")
+            again = _preview_cache_path(cfg, "gemini", "Sulafat", "gemini-3.8-flash-lite-tts")
+            other = _preview_cache_path(cfg, "gemini", "Kore", "gemini-3.8-flash-lite-tts")
+            self.assertEqual(first, again)
+            self.assertNotEqual(first, other)
+            self.assertTrue(first.is_relative_to(cfg.output_dir))
 
 
 if __name__ == "__main__":

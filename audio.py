@@ -135,6 +135,7 @@ def _gemini_tts_synthesize(
     output_path: Path,
     config: AppConfig,
     voice: str | None = None,
+    model: str | None = None,
 ) -> None:
     """One Gemini TTS request for the whole script, one part per line with its own style."""
     try:
@@ -147,7 +148,7 @@ def _gemini_tts_synthesize(
     api_key = config.gemini_api_key or os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not set.")
-    model = config.audio.gemini_tts_model or "gemini-3.8-flash-tts"
+    model = model or config.audio.gemini_tts_model or "gemini-3.8-flash-tts"
     resolved_voice = voice or config.audio.gemini_tts_voice or "Sulafat"
 
     cached = _gemini_cache_path(config, model, resolved_voice, lines, output_path.suffix)
@@ -275,6 +276,47 @@ async def _edge_tts_synthesize_async(
     return boundaries
 
 
+def elevenlabs_error_text(status_code: int, detail: str) -> str:
+    """Format ElevenLabs API errors, calling out the free-plan Voice Library block."""
+    message = (detail or "").strip()
+    lowered = message.lower()
+    is_library = status_code == 402 or any(
+        marker in lowered
+        for marker in (
+            "voice library",
+            "library voice",
+            "free plan",
+            "free tier",
+            "paid plan",
+            "subscription",
+            "payment required",
+        )
+    )
+    if is_library:
+        return (
+            "ElevenLabs Voice Library voices do not work via the API on the free plan. "
+            "Use a voice you own, enter a custom voice ID, or upgrade your ElevenLabs plan. "
+            f"(HTTP {status_code}: {message or 'payment required'})"
+        )
+    return f"ElevenLabs request failed (HTTP {status_code}): {message or 'unknown error'}"
+
+
+def _elevenlabs_response_error(response: requests.Response) -> str:
+    detail = ""
+    try:
+        data = response.json()
+        value = data.get("detail") if isinstance(data, dict) else data
+        if isinstance(value, dict):
+            detail = str(value.get("message") or value)
+        elif value:
+            detail = str(value)
+    except ValueError:
+        pass
+    if not detail:
+        detail = (response.text or "").strip()[:500]
+    return elevenlabs_error_text(response.status_code, detail)
+
+
 def _elevenlabs_synthesize(
     text: str,
     output_path: Path,
@@ -304,7 +346,8 @@ def _elevenlabs_synthesize(
         },
     }
     response = requests.post(url, headers=headers, json=payload, timeout=120)
-    response.raise_for_status()
+    if response.status_code >= 400:
+        raise RuntimeError(_elevenlabs_response_error(response))
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_bytes(response.content)
 

@@ -208,7 +208,9 @@ class AudioConfig:
     elevenlabs_voice_id: str = field(
         default_factory=lambda: os.getenv("ELEVENLABS_VOICE_ID", "")
     )
-    elevenlabs_model_id: str = "eleven_multilingual_v2"
+    elevenlabs_model_id: str = field(
+        default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_v3")
+    )
     whisper_model: str = "base"
     gemini_tts_model: str = field(
         default_factory=lambda: os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
