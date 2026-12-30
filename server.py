@@ -30,7 +30,6 @@ from agent import (
     MAX_STYLE_WORDS,
     MAX_TAGS_PER_LINE,
     MAX_TAGS_PER_SCRIPT,
-    SPEECH_TAG_RE,
     ReelScript,
     VerseLine,
     _clean_direction,
@@ -38,6 +37,12 @@ from agent import (
     _tag_boundary_issues,
     generate_script,
     generate_script_checked,
+)
+from speech_tags import (
+    canonicalize_speech_tags,
+    has_speech_tags,
+    iter_tag_tokens,
+    public_registry,
 )
 from audio import (
     GEMINI_TTS_MODELS,
@@ -416,21 +421,21 @@ def _verse_lines(lines: list[LineInput]) -> list[VerseLine]:
             raise HTTPException(
                 status_code=400, detail=f"Line {i + 1}: Bengali text is required."
             )
-        raw_tags = [tag.strip().lower() for tag in SPEECH_TAG_RE.findall(bengali)]
-        bad_tags = [tag for tag in raw_tags if tag not in ALLOWED_SPEECH_TAGS]
-        if bad_tags:
+        tokens = iter_tag_tokens(bengali)
+        bad_tokens = [token for token in tokens if not token.canonical]
+        if bad_tokens:
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"Line {i + 1}: unsupported speech tag <{bad_tags[0]}>; "
-                    f"allowed tags are {allowed_hint}."
+                    f"Line {i + 1}: unsupported speech tag "
+                    f"<{bad_tokens[0].normalized}>; allowed tags are {allowed_hint}."
                 ),
             )
-        if len(raw_tags) > MAX_TAGS_PER_LINE:
+        if len(tokens) > MAX_TAGS_PER_LINE:
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"Line {i + 1}: uses {len(raw_tags)} speech tags; at most "
+                    f"Line {i + 1}: uses {len(tokens)} speech tags; at most "
                     f"{MAX_TAGS_PER_LINE} per line is allowed."
                 ),
             )
@@ -440,7 +445,13 @@ def _verse_lines(lines: list[LineInput]) -> list[VerseLine]:
                 status_code=400,
                 detail=f"Line {i + 1}: {boundary_issues[0]}.",
             )
-        total_tags += len(raw_tags)
+        if has_speech_tags(line.urdu):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Line {i + 1}: Urdu translation must not contain speech tags.",
+            )
+        bengali = canonicalize_speech_tags(bengali)
+        total_tags += len(tokens)
         style = _clean_direction(line.style or "")
         if style:
             style_issue = _direction_issue(
@@ -713,6 +724,18 @@ def health() -> dict[str, Any]:
         "background_effects": effect_catalog_public(),
         "background_effect_moods": mood_rules_public(),
     }
+
+
+@app.get("/api/speech-tags")
+def api_speech_tags() -> dict[str, Any]:
+    payload = public_registry()
+    payload["limits"] = {
+        "max_tags_per_line": MAX_TAGS_PER_LINE,
+        "max_tags_per_script": MAX_TAGS_PER_SCRIPT,
+        "max_style_chars": MAX_STYLE_CHARS,
+        "max_style_words": MAX_STYLE_WORDS,
+    }
+    return payload
 
 
 @app.get("/api/fonts")

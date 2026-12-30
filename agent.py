@@ -10,6 +10,19 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from config import AppConfig
+from speech_tags import (
+    ALLOWED_SPEECH_TAGS,
+    TAG_BOUNDARY_CHARS,
+    TagToken,
+    canonicalize_speech_tags,
+    extract_speech_tags,
+    has_speech_tags,
+    iter_tag_tokens,
+    strip_speech_tags,
+    tag_boundary_issues,
+    tag_metadata,
+    tag_prompt_menu,
+)
 
 ProviderName = Literal["auto", "gemini", "openai"]
 
@@ -18,10 +31,8 @@ MAX_LINES = 10
 DEFAULT_LINE_RANGE = (6, 8)
 MAX_LINE_CHARS = 90
 MAX_TAGS_PER_LINE = 1
-MAX_TAGS_PER_SCRIPT = 2
-# Verify this list against the current Gemini TTS audio-tag documentation
-# whenever the TTS model is upgraded.
-ALLOWED_SPEECH_TAGS = ("laugh", "sigh", "short pause", "breath")
+# 1 tag per 1-2 spoken lines, capped at 3 for a 6-8 line Reel.
+MAX_TAGS_PER_SCRIPT = 3
 MAX_STYLE_CHARS = 60
 MAX_STYLE_WORDS = 8
 MAX_MOOD_CHARS = 80
@@ -34,8 +45,8 @@ INDIC_RE = re.compile(
 )
 SPEECH_TAG_RE = re.compile(r"<([^<>]+)>")
 STYLE_TEXT_RE = re.compile(r"^[A-Za-z0-9 ,.\-&'’/]+$")
+# Kept for backwards compatibility with existing imports/tests.
 TAG_TOKEN_RE = re.compile(r"<([^<>]+)>")
-TAG_BOUNDARY_CHARS = set(" \t\r\n.,;:!?।؛،…—–-()[]{}\"'“”‘’/")
 NON_TEXT_RE = re.compile(r"[^\w\s]", re.UNICODE)
 WHITESPACE_RE = re.compile(r"\s+")
 
@@ -137,18 +148,31 @@ def _build_prompt(
         f"warm storytelling, playful teasing, tender and tearful, quiet anger, "
         f"breathless hope, intimate whisper. Style must never contradict the requested tone.\n"
         f"3. Only after the styles are set, add an inline vocal tag where the line truly "
-        f"needs a non-speech vocal moment. Prefer `style` over inline tags; most lines "
-        f"should have no tag at all.\n"
-        f"Speech tags: use only <laugh>, <sigh>, <short pause> or <breath>. At most one tag "
-        f"per line and at most two tags in the whole script. Tags are stripped from subtitles, "
-        f"so never put words inside a tag. Rules:\n"
+        f"needs a momentary non-speech vocal moment or pause. Prefer `style` for sustained "
+        f"delivery (whispering, breathless, crying, angry, pacing) and use tags only for "
+        f"point-in-time bursts/pauses. Most lines should have no tag at all.\n"
+        f"Speech tags — canonical angle brackets <tag>, English tag names only:\n"
+        f"{tag_prompt_menu()}\n"
+        f"Tag rules (strict):\n"
+        f"- Use only the 40 tags listed above; never invent a tag or write a tag in Bengali/Urdu.\n"
+        f"- At most one tag per line and at most {MAX_TAGS_PER_SCRIPT} tags in the whole script. "
+        f"A tag is a reaction or pause, not decoration — if unsure, leave the line untagged.\n"
         f"- Avoid tags on the hook line and on the final quotable line unless clearly essential.\n"
-        f"- <laugh> only on light, playful or ironic lines; <sigh> only for grief, "
-        f"resignation or relief; <breath> only for exhaustion, intimacy or hesitation; "
-        f"<short pause> only for a deliberate dramatic beat before or after a key phrase.\n"
-        f"- Place a tag at a natural word or punctuation boundary, before or after a pause; "
-        f"never inside a word, never two adjacent tags, and never mid-phrase without a pause.\n"
-        f"- Good placement: `বাতাস বলে, <short pause> শুনি কেউ?` (beat before the question).\n"
+        f"- Place a tag at a natural word or punctuation boundary, before or after a phrase; "
+        f"never glue it inside a word and never place two tags next to each other (not even "
+        f"with only punctuation between them).\n"
+        f"- `whispering` / `whispers` / `heavy breath` describe sustained delivery: prefer the "
+        f"`style` field (e.g. 'whispered and tense') unless the effect must start mid-line. "
+        f"Use `whispers` for one short whispered phrase and `whispering` at the start of a "
+        f"line/section for a sustained hush.\n"
+        f"- Reaction tags (`laugh`, `chuckle`, `sigh`, `gasp`, `cough`, `tsk`, `snort`, etc.) "
+        f"work best mid-line or at the end of a phrase where the speaker reacts. Pause tags "
+        f"(`short pause`, `long pause`) belong at a phrase boundary, especially before a turn "
+        f"or after a key word.\n"
+        f"- Do not stack near-duplicate variants across the script (e.g. both `laugh` and "
+        f"`laughter`, or both `sigh` and `sighs`); pick the single most accurate tag.\n"
+        f"- Good placement: `বাতাস বলে, <short pause> শুনি কেউ?` (beat before the question) "
+        f"and `<whispering> দরজার ওপাশে কেউ আছে...` (sustained hush at line start).\n"
         f"- Bad placement: `বাতা<sigh>স বলে <laugh> <breath>` (glued inside a word and "
         f"randomly stacked tags).\n"
         f"Also generate a short `title` and a vivid `bg_prompt` describing a moody, "
@@ -170,17 +194,17 @@ def _build_repair_prompt(prompt: str, script: ReelScript, issues: list[str]) -> 
 
 
 def _visible_bengali(text: str) -> str:
-    return SPEECH_TAG_RE.sub("", text).strip()
+    return strip_speech_tags(text)
 
 
 def _normalized_line(text: str) -> str:
-    visible = SPEECH_TAG_RE.sub("", text)
+    visible = strip_speech_tags(text)
     return WHITESPACE_RE.sub(" ", NON_TEXT_RE.sub("", visible)).strip().lower()
 
 
 def _clean_direction(value: str) -> str:
     """Normalize an English delivery direction, stripping any inline tag fragments."""
-    return _clean_text(SPEECH_TAG_RE.sub(" ", value or ""))
+    return _clean_text(strip_speech_tags(value or ""))
 
 
 def _direction_issue(
@@ -192,7 +216,7 @@ def _direction_issue(
     raw = (value or "").strip()
     if not raw:
         return f"{label} is empty."
-    if SPEECH_TAG_RE.search(raw):
+    if has_speech_tags(raw):
         return f"{label} must not contain speech tags."
     cleaned = _clean_direction(raw)
     if not STYLE_TEXT_RE.match(cleaned):
@@ -207,25 +231,35 @@ def _direction_issue(
 
 
 def _tag_boundary_issues(text: str) -> list[str]:
-    """Find tags glued inside words or stacked directly next to each other."""
+    """Find tags glued inside words, stacked, or written in non-canonical form."""
+    return tag_boundary_issues(text)
+
+
+def _tag_name(token: TagToken) -> str:
+    return token.canonical or token.normalized
+
+
+def _tag_issues(
+    label: str,
+    text: str,
+    *,
+    allow_unknown_hint: bool = True,
+) -> list[str]:
+    """Return validation issues for tags in one field, capped by caller."""
     issues: list[str] = []
-    matches = list(TAG_TOKEN_RE.finditer(text))
-    for pos, match in enumerate(matches):
-        tag = match.group(1).strip().lower()
-        before = text[match.start() - 1] if match.start() > 0 else ""
-        after = text[match.end()] if match.end() < len(text) else ""
-        if (before and before not in TAG_BOUNDARY_CHARS) or (
-            after and after not in TAG_BOUNDARY_CHARS
-        ):
+    tokens = iter_tag_tokens(text or "")
+    for token in tokens:
+        if not token.canonical:
+            hint = ""
+            if allow_unknown_hint:
+                hint = (
+                    "; allowed tags are "
+                    + ", ".join(f"<{tag}>" for tag in ALLOWED_SPEECH_TAGS)
+                    + "."
+                )
             issues.append(
-                f"speech tag <{tag}> must sit at a word or punctuation boundary, "
-                f"not glued inside a word"
+                f"{label}: unsupported speech tag <{token.normalized}>{hint}"
             )
-        if pos > 0:
-            prev = matches[pos - 1]
-            gap = text[prev.end() : match.start()]
-            if gap.strip() in ("", ">", "<"):
-                issues.append(f"speech tags <{prev.group(1).strip().lower()}> and <{tag}> are adjacent")
     return issues
 
 
@@ -242,6 +276,8 @@ def validate_script(
 
     if not script.title.strip():
         issues.append("The title is empty.")
+    elif has_speech_tags(script.title):
+        issues.append("The title must not contain speech tags.")
     if not script.bg_prompt.strip():
         issues.append("The background image prompt is empty.")
     mood_issue = _direction_issue("The overall mood", script.mood, MAX_MOOD_CHARS)
@@ -270,14 +306,15 @@ def validate_script(
             issues.append(f"Line {idx}: Bengali text is empty.")
             continue
 
-        raw_tags = [tag.strip().lower() for tag in SPEECH_TAG_RE.findall(bengali)]
-        bad_tags = [tag for tag in raw_tags if tag not in ALLOWED_SPEECH_TAGS]
-        for tag in bad_tags:
-            issues.append(
-                f"Line {idx}: unsupported speech tag <{tag}>; allowed tags are "
-                + ", ".join(f"<{t}>" for t in ALLOWED_SPEECH_TAGS)
-                + "."
-            )
+        raw_tags = iter_tag_tokens(bengali)
+        bad_tags = [token for token in raw_tags if not token.canonical]
+        if bad_tags:
+            allowed_hint = ", ".join(f"<{tag}>" for tag in ALLOWED_SPEECH_TAGS)
+            for token in bad_tags:
+                issues.append(
+                    f"Line {idx}: unsupported speech tag <{token.normalized}>; "
+                    f"allowed tags are {allowed_hint}."
+                )
         if len(raw_tags) > MAX_TAGS_PER_LINE:
             issues.append(
                 f"Line {idx}: uses {len(raw_tags)} speech tags; at most "
@@ -297,6 +334,11 @@ def validate_script(
             issues.append(
                 f"Line {idx}: Bengali line is {len(visible)} characters; keep it "
                 f"under {MAX_LINE_CHARS} characters for subtitle pacing."
+            )
+
+        if has_speech_tags(urdu):
+            issues.append(
+                f"Line {idx}: {secondary_lang} translation must not contain speech tags."
             )
 
         if wants_secondary:
@@ -329,6 +371,46 @@ def validate_script(
     return issues
 
 
+def lint_script(script: ReelScript) -> list[str]:
+    """Non-blocking quality hints for tag usage (never triggers LLM repair)."""
+    warnings: list[str] = []
+    all_tags: list[str] = []
+    last = len(script.lines)
+    for idx, line in enumerate(script.lines, start=1):
+        tags = extract_speech_tags(line.bengali)
+        all_tags.extend(tags)
+        if not tags:
+            continue
+        if idx == 1 or idx == last:
+            label = "hook" if idx == 1 else "final"
+            warnings.append(
+                f"Line {idx}: tag <{tags[0]}> on the {label} line — keep it only if essential."
+            )
+        for tag in tags:
+            meta = tag_metadata(tag)
+            if meta and meta.get("sustained"):
+                warnings.append(
+                    f"Line {idx}: <{tag}> is a sustained delivery; the style field is "
+                    f"usually more reliable for a whole line."
+                )
+    duplicate_groups = (
+        {"laugh", "laughter"},
+        {"chuckle", "chuckles"},
+        {"sigh", "sighs"},
+        {"whispering", "whispers"},
+    )
+    used = set(all_tags)
+    for group in duplicate_groups:
+        present = sorted(group & used)
+        if len(present) > 1:
+            warnings.append(
+                "Script mixes near-duplicate tags "
+                + " and ".join(f"<{tag}>" for tag in present)
+                + "; pick one variant."
+            )
+    return warnings
+
+
 def _valid_direction_or_empty(
     value: str,
     max_chars: int,
@@ -357,37 +439,43 @@ def cleanup_script(
     seen: set[str] = set()
     tags_used = 0
     for line in script.lines:
-        bengali = line.bengali
+        bengali = line.bengali or ""
+        tokens = iter_tag_tokens(bengali)
 
-        # Drop unsupported tags, keep allowed ones only once per line and within budget.
+        # Keep at most one known, boundary-safe tag per line, within script budget.
         kept_tags: list[str] = []
-
-        def replace_tag(match: re.Match[str]) -> str:
-            tag = match.group(1).strip().lower()
-            text = match.string
-            before = text[match.start() - 1] if match.start() > 0 else ""
-            after = text[match.end()] if match.end() < len(text) else ""
-            at_boundary = (not before or before in TAG_BOUNDARY_CHARS) and (
-                not after or after in TAG_BOUNDARY_CHARS
-            )
+        pieces: list[str] = []
+        cursor = 0
+        for token in tokens:
+            pieces.append(bengali[cursor : token.start])
+            at_boundary = True
+            before = bengali[token.start - 1] if token.start > 0 else ""
+            after = bengali[token.end] if token.end < len(bengali) else ""
+            if (before and before not in TAG_BOUNDARY_CHARS) or (
+                after and after not in TAG_BOUNDARY_CHARS
+            ):
+                at_boundary = False
+            # Also drop a tag that would sit directly beside another kept tag.
             if (
-                tag in ALLOWED_SPEECH_TAGS
+                token.canonical
                 and at_boundary
-                and tags_used < MAX_TAGS_PER_SCRIPT
+                and tags_used + len(kept_tags) < MAX_TAGS_PER_SCRIPT
                 and not kept_tags
             ):
-                kept_tags.append(tag)
-                return f" <{tag}> "
-            return ""
-
-        bengali = SPEECH_TAG_RE.sub(replace_tag, bengali)
-        tags_used += len(kept_tags)
+                kept_tags.append(token.canonical)
+                pieces.append(f" <{token.canonical}> ")
+            else:
+                pieces.append(" ")
+            cursor = token.end
+        pieces.append(bengali[cursor:])
+        bengali = "".join(pieces)
         bengali = ARABIC_RE.sub("", bengali)
         bengali = _clean_text(bengali)
-        if not SPEECH_TAG_RE.sub("", bengali).strip():
+        tags_used += len(kept_tags)
+        if not _visible_bengali(bengali):
             continue
 
-        urdu = line.urdu
+        urdu = strip_speech_tags(line.urdu or "")
         if wants_secondary:
             urdu = INDIC_RE.sub("", urdu)
             urdu = _clean_text(urdu)
@@ -416,7 +504,7 @@ def cleanup_script(
 
     return ReelScript(
         topic=script.topic,
-        title=script.title.strip(),
+        title=strip_speech_tags(script.title),
         mood=_valid_direction_or_empty(script.mood, MAX_MOOD_CHARS),
         lines=cleaned_lines,
         bg_prompt=script.bg_prompt.strip(),
@@ -563,7 +651,7 @@ def generate_script_checked(
     script = _call_provider(resolved, prompt, config, model)
     issues = validate_script(script, secondary_lang, expected_count)
     if not issues:
-        return script, []
+        return script, lint_script(script)
 
     # One automatic repair retry with the validation issues fed back to the LLM.
     try:
@@ -582,7 +670,8 @@ def generate_script_checked(
     if remaining:
         script = cleanup_script(script, secondary_lang)
         remaining = validate_script(script, secondary_lang, expected_count)
-    return script, remaining
+    warnings = remaining + [w for w in lint_script(script) if w not in remaining]
+    return script, warnings
 
 
 def generate_script(

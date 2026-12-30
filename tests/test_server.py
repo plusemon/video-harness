@@ -244,13 +244,37 @@ class TestServerHelpers(unittest.TestCase):
         self.assertEqual(verses[0].style, "")
         self.assertIn("<sigh>", verses[0].bengali)
 
+        # Square-bracket input is accepted and canonicalized to angle brackets.
+        bracket = _verse_lines(
+            [LineInput(bengali="বাতাস [Whispering] বলে", urdu="سطر", style="")]
+        )
+        self.assertIn("<whispering>", bracket[0].bengali)
+        self.assertNotIn("[Whispering]", bracket[0].bengali)
+
+        # Three tags in a script are allowed; a fourth is rejected.
+        three = _verse_lines(
+            [
+                LineInput(bengali="এক <sigh>"),
+                LineInput(bengali="দুই <laugh>"),
+                LineInput(bengali="তিন <breath>"),
+                LineInput(bengali="চার"),
+            ]
+        )
+        self.assertEqual(sum(tag in three[0].bengali for tag in ("<sigh>",)), 1)
+
         for bad in (
-            [LineInput(bengali="বাতাস <giggle> বলে")],
+            [LineInput(bengali="বাতাস <bogus> বলে")],
             [LineInput(bengali="বাতাস <laugh> <breath> বলে")],
             [LineInput(bengali="বাতা<sigh>স বলে")],
             [LineInput(bengali="এক", style="খুব দুঃখের")],
             [LineInput(bengali="এক", style="x" * 70)],
-            [LineInput(bengali="এক <sigh>"), LineInput(bengali="দুই <laugh>"), LineInput(bengali="তিন <breath>")],
+            [LineInput(bengali="এক", urdu="سطر <laugh>")],
+            [
+                LineInput(bengali="এক <sigh>"),
+                LineInput(bengali="দুই <laugh>"),
+                LineInput(bengali="তিন <breath>"),
+                LineInput(bengali="চার <tsk>"),
+            ],
         ):
             with self.assertRaises(HTTPException) as ctx:
                 _verse_lines(bad)

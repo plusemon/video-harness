@@ -1,3 +1,5 @@
+import { stripSpeechTags as stripKnownSpeechTags } from './speechTags.js'
+
 // Shared caption geometry and defaults. Positions are normalised 0..1 on the
 // 1080x1920 reference canvas; sizes are reference-canvas pixels at 1080px wide.
 export const CANVAS_W = 1080
@@ -48,12 +50,9 @@ export const FONT_LINE_HEIGHTS = {
 }
 
 export function stripSpeechTags(text) {
-  // Strip inline TTS vocal tags (e.g. <laugh>, <sigh>) for caption display only.
-  // Matches the backend's strip_speech_tags() behavior.
-  return String(text || '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  // Strip inline TTS vocal tags (e.g. <laugh>, <sigh>, [whispering]) for caption display only.
+  // Matches the backend's strip_speech_tags() behavior via the shared registry.
+  return stripKnownSpeechTags(text)
 }
 
 export function fontLineHeight(fontName, fonts) {

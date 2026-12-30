@@ -19,9 +19,11 @@ from audio import (
     _bump_quota,
     _gemini_cache_path,
     _gemini_tts_synthesize,
+    _script_audio_items,
     extract_timestamps,
     quota_snapshot,
     strip_speech_tags,
+    synthesize_voiceover,
 )
 from config import AppConfig
 from subtitle import build_ass_subtitles
@@ -234,6 +236,91 @@ class TestGeminiTTS(unittest.TestCase):
             content = ass_path.read_text(encoding="utf-8")
         self.assertNotIn("<laugh>", content)
         self.assertNotIn("<sigh>", content)
+
+    def test_strip_handles_square_tags_and_keeps_unknown_square_text(self) -> None:
+        self.assertEqual(
+            strip_speech_tags("এক [sigh] দুই [unknown] <heavy breath> তিন"),
+            "এক দুই [unknown] তিন",
+        )
+
+    def test_gemini_receives_canonical_angle_tags(self) -> None:
+        lines = [VerseLine(bengali="এক [Sigh] দুই <heavy-breath>", style="warm")]
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_config(Path(tmp))
+            out = Path(tmp) / "voice.wav"
+            calls: list = []
+            with patch.dict(
+                sys.modules, {"google.genai": _fake_genai(b"RIFF-audio", calls)}
+            ):
+                _gemini_tts_synthesize(lines, out, cfg)
+            parts = calls[0]["contents"][0]["parts"]
+            self.assertEqual(parts[0]["text"], "এক <sigh> দুই <heavy breath>")
+
+    def test_cache_key_normalizes_bracket_syntax(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_config(Path(tmp))
+            angle = _gemini_cache_path(
+                cfg, "m", "v", [VerseLine(bengali="এক <sigh> দুই")], ".mp3"
+            )
+            bracket = _gemini_cache_path(
+                cfg, "m", "v", [VerseLine(bengali="এক [Sigh] দুই")], ".mp3"
+            )
+            self.assertEqual(angle, bracket)
+
+    def test_script_audio_items_split_pause_tags(self) -> None:
+        items = _script_audio_items(
+            [
+                VerseLine(bengali="এক <short pause> দুই <laugh> তিন"),
+                VerseLine(bengali="চার <long pause> পাঁচ"),
+            ]
+        )
+        self.assertEqual(
+            [item["kind"] for item in items],
+            ["speech", "pause", "speech", "pause", "speech"],
+        )
+        self.assertEqual(items[0]["text"], "এক")
+        self.assertEqual(items[1]["seconds"], 0.25)
+        self.assertEqual(items[2]["text"], "দুই তিন চার")
+        self.assertEqual(items[3]["seconds"], 0.7)
+        self.assertEqual(items[4]["text"], "পাঁচ")
+
+    def test_non_gemini_renders_pauses_and_shifts_boundaries(self) -> None:
+        lines = [VerseLine(bengali="এক <short pause> দুই", style="warm")]
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_config(Path(tmp))
+            out = Path(tmp) / "voice.mp3"
+            calls: list[dict] = []
+            parts_seen: list[list[tuple[str, object]]] = []
+
+            async def fake_edge(text, output_path, voice, rate):
+                calls.append({"text": text})
+                Path(output_path).write_bytes(b"fake-mp3")
+                return [
+                    {
+                        "type": "SentenceBoundary",
+                        "text": text,
+                        "start": 0.0,
+                        "end": 0.5,
+                    }
+                ]
+
+            def fake_concat(parts, output_path):
+                parts_seen.append(list(parts))
+                Path(output_path).write_bytes(b"final")
+
+            with patch("audio._edge_tts_synthesize_async", side_effect=fake_edge), patch(
+                "audio.get_audio_duration", return_value=1.0
+            ), patch("audio._concat_audio_parts", side_effect=fake_concat):
+                _, boundaries = synthesize_voiceover(
+                    lines, out, cfg, engine="edge-tts", voice="bn-BD-Test"
+                )
+
+            self.assertEqual(calls, [{"text": "এক"}, {"text": "দুই"}])
+            kinds = [kind for kind, _ in parts_seen[0]]
+            self.assertEqual(kinds, ["audio", "silence", "audio"])
+            self.assertAlmostEqual(boundaries[0]["start"], 0.0)
+            self.assertAlmostEqual(boundaries[1]["start"], 1.25)
+            self.assertEqual(out.read_bytes(), b"final")
 
 
 if __name__ == "__main__":

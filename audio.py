@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -19,6 +20,14 @@ import requests
 
 from agent import VerseLine
 from config import AppConfig
+from speech_tags import (
+    canonicalize_speech_tags,
+    extract_speech_tags,
+    is_pause_tag,
+    iter_tag_tokens,
+    pause_seconds,
+    strip_speech_tags,
+)
 
 log = logging.getLogger(__name__)
 
@@ -29,14 +38,8 @@ AlignBackend = Literal[
 
 GEMINI_TTS_MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
 PACIFIC = ZoneInfo("America/Los_Angeles")
-_TAG_RE = re.compile(r"<[^>]*>")
 _SILENCE_START_RE = re.compile(r"silence_start:\s*(-?[0-9.]+)")
 _SILENCE_END_RE = re.compile(r"silence_end:\s*(-?[0-9.]+)")
-
-
-def strip_speech_tags(text: str) -> str:
-    """Remove Gemini inline vocal tags so they never reach subtitles."""
-    return re.sub(r"\s+", " ", _TAG_RE.sub(" ", text or "")).strip()
 
 
 def get_audio_duration(audio_path: Path) -> float:
@@ -122,7 +125,8 @@ def _gemini_cache_path(
 ) -> Path:
     """Cache file keyed by model + voice + per-line text and style."""
     key_material = "\n".join(
-        f"{line.bengali.strip()}|{(line.style or '').strip()}" for line in lines
+        f"{canonicalize_speech_tags(line.bengali.strip())}|{(line.style or '').strip()}"
+        for line in lines
     )
     digest = hashlib.sha256(
         f"{model}|{voice}|{key_material}".encode("utf-8")
@@ -160,8 +164,8 @@ def _gemini_tts_synthesize(
 
     parts: list[dict[str, Any]] = []
     for line in lines:
-        text = line.bengali.strip()
-        if not text:
+        text = canonicalize_speech_tags(line.bengali.strip(), drop_unknown_angle=True)
+        if not text or not strip_speech_tags(text):
             continue
         part: dict[str, Any] = {"text": text}
         style = (line.style or "").strip()
@@ -352,6 +356,170 @@ def _elevenlabs_synthesize(
     output_path.write_bytes(response.content)
 
 
+def _script_audio_items(lines: list[VerseLine]) -> list[dict[str, Any]]:
+    """Split script lines into speech chunks and real pauses for non-Gemini TTS."""
+    items: list[dict[str, Any]] = []
+    buffer: list[str] = []
+
+    def flush() -> None:
+        text = strip_speech_tags("".join(buffer)).strip()
+        if text:
+            items.append({"kind": "speech", "text": text})
+        buffer.clear()
+
+    for line in lines:
+        text = line.bengali or ""
+        cursor = 0
+        for token in iter_tag_tokens(text):
+            buffer.append(text[cursor : token.start])
+            if token.canonical and is_pause_tag(token.canonical):
+                flush()
+                items.append(
+                    {"kind": "pause", "seconds": max(0.05, pause_seconds(token.canonical))}
+                )
+            cursor = token.end
+        buffer.append(text[cursor:])
+        buffer.append("\n")
+    flush()
+    return items
+
+
+def _concat_audio_parts(
+    parts: list[tuple[str, Any]], output_path: Path
+) -> None:
+    """Concatenate audio files and generated silence with FFmpeg."""
+    audio_parts = [value for kind, value in parts if kind == "audio"]
+    if len(parts) == 1 and parts[0][0] == "audio":
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(audio_parts[0], output_path)
+        return
+
+    cmd: list[str] = ["ffmpeg", "-y"]
+    filters: list[str] = []
+    for idx, (kind, value) in enumerate(parts):
+        if kind == "audio":
+            cmd += ["-i", str(value)]
+        else:
+            cmd += [
+                "-f",
+                "lavfi",
+                "-t",
+                f"{float(value):.3f}",
+                "-i",
+                "anullsrc=r=24000:cl=mono",
+            ]
+        filters.append(
+            f"[{idx}:a]aformat=sample_fmts=fltp:sample_rates=24000:"
+            f"channel_layouts=mono[a{idx}]"
+        )
+    concat_inputs = "".join(f"[a{i}]" for i in range(len(parts)))
+    filters.append(
+        f"{concat_inputs}concat=n={len(parts)}:v=0:a=1[out]"
+    )
+    cmd += ["-filter_complex", ";".join(filters), "-map", "[out]"]
+    suffix = output_path.suffix.lower()
+    if suffix == ".wav":
+        cmd += ["-codec:a", "pcm_s16le"]
+    else:
+        cmd += ["-codec:a", "libmp3lame", "-q:a", "2"]
+    cmd.append(str(output_path))
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Could not assemble TTS audio with pauses: {result.stderr[-400:]}"
+        )
+
+
+def _synthesize_non_gemini(
+    lines: list[VerseLine],
+    output_path: Path,
+    config: AppConfig,
+    engine: str,
+    voice: str | None,
+    full_text: str,
+) -> tuple[Path, list[dict[str, Any]]]:
+    items = _script_audio_items(lines)
+    expressive_tags = [
+        tag
+        for line in lines
+        for tag in extract_speech_tags(line.bengali)
+        if not is_pause_tag(tag)
+    ]
+    if expressive_tags:
+        log.warning(
+            "%s does not support inline vocal tags; stripped %d tag(s): %s",
+            engine,
+            len(expressive_tags),
+            ", ".join(f"<{tag}>" for tag in expressive_tags),
+        )
+    if not items:
+        raise RuntimeError("No script lines to synthesize.")
+    has_pauses = any(item["kind"] == "pause" for item in items)
+
+    if not has_pauses:
+        speech = strip_speech_tags(full_text)
+        if engine == "edge-tts":
+            boundaries = asyncio.run(
+                _edge_tts_synthesize_async(
+                    text=speech,
+                    output_path=output_path,
+                    voice=voice or config.audio.edge_tts_voice,
+                    rate=config.audio.edge_tts_rate,
+                )
+            )
+            return output_path, boundaries
+        _elevenlabs_synthesize(
+            text=speech,
+            output_path=output_path,
+            config=config,
+            voice_id=voice,
+        )
+        return output_path, []
+
+    boundaries: list[dict[str, Any]] = []
+    parts: list[tuple[str, Any]] = []
+    offset = 0.0
+    with tempfile.TemporaryDirectory(
+        prefix=".tts-split-", dir=str(output_path.parent if output_path.parent.exists() else None)
+    ) as tmp:
+        tmp_dir = Path(tmp)
+        chunk_index = 0
+        for item in items:
+            if item["kind"] == "pause":
+                seconds = float(item["seconds"])
+                parts.append(("silence", seconds))
+                offset += seconds
+                continue
+            chunk_path = tmp_dir / f"chunk-{chunk_index}.mp3"
+            chunk_index += 1
+            if engine == "edge-tts":
+                chunk_bounds = asyncio.run(
+                    _edge_tts_synthesize_async(
+                        text=item["text"],
+                        output_path=chunk_path,
+                        voice=voice or config.audio.edge_tts_voice,
+                        rate=config.audio.edge_tts_rate,
+                    )
+                )
+                for bound in chunk_bounds:
+                    shifted = dict(bound)
+                    shifted["start"] = float(shifted.get("start", 0.0)) + offset
+                    shifted["end"] = float(shifted.get("end", 0.0)) + offset
+                    boundaries.append(shifted)
+            else:
+                _elevenlabs_synthesize(
+                    text=item["text"],
+                    output_path=chunk_path,
+                    config=config,
+                    voice_id=voice,
+                )
+            parts.append(("audio", chunk_path))
+            offset += get_audio_duration(chunk_path)
+        _concat_audio_parts(parts, output_path)
+    return output_path, boundaries
+
+
 def synthesize_voiceover(
     lines: list[VerseLine],
     output_path: Path,
@@ -368,25 +536,15 @@ def synthesize_voiceover(
         strip_speech_tags(line.bengali) for line in lines if strip_speech_tags(line.bengali)
     )
 
-    if engine == "edge-tts":
-        boundaries = asyncio.run(
-            _edge_tts_synthesize_async(
-                text=full_text,
-                output_path=output_path,
-                voice=voice or config.audio.edge_tts_voice,
-                rate=config.audio.edge_tts_rate,
-            )
-        )
-        return output_path, boundaries
-
-    if engine == "elevenlabs":
-        _elevenlabs_synthesize(
-            text=full_text,
+    if engine in ("edge-tts", "elevenlabs"):
+        return _synthesize_non_gemini(
+            lines=lines,
             output_path=output_path,
             config=config,
-            voice_id=voice,
+            engine=engine,
+            voice=voice,
+            full_text=full_text,
         )
-        return output_path, []
 
     raise ValueError(f"Unsupported TTS engine: {engine}")
 

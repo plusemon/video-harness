@@ -13,8 +13,11 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import {
-  ALLOWED_SPEECH_TAGS,
+  MAX_TAGS_PER_SCRIPT,
   MAX_STYLE_CHARS,
+  TAG_CATEGORIES,
+  TAG_REGISTRY,
+  scanSpeechTags,
   validateAudioLines,
 } from '../speechTags.js'
 
@@ -23,13 +26,20 @@ export default function ScriptEditor({
   warnings = [],
   activeIndex,
   dirty = false,
+  ttsEngine = '',
   onLinesChange,
   onActiveIndexChange,
 }) {
   const listEl = useRef(null)
+  const bengaliRefs = useRef({})
   // Which optional fields are open, per line index: { [i]: { urdu, style } }.
   const [expanded, setExpanded] = useState({})
+  const [tagPicker, setTagPicker] = useState(null)
   const audioIssues = validateAudioLines(lines)
+  const tagsUsed = lines.reduce(
+    (count, line) => count + scanSpeechTags(line.bengali).length,
+    0,
+  )
 
   function select(i) {
     onActiveIndexChange(Math.min(Math.max(0, i), Math.max(0, lines.length - 1)))
@@ -80,6 +90,29 @@ export default function ScriptEditor({
 
   function updateLine(i, patch) {
     onLinesChange(lines.map((line, idx) => (idx === i ? { ...line, ...patch } : line)))
+  }
+
+  function insertTag(i, tagId) {
+    const line = lines[i]
+    if (!line) return
+    const el = bengaliRefs.current[i]
+    const text = String(line.bengali || '')
+    const start = el && Number.isFinite(el.selectionStart) ? el.selectionStart : text.length
+    const end = el && Number.isFinite(el.selectionEnd) ? el.selectionEnd : start
+    const before = text.slice(0, start)
+    const after = text.slice(end)
+    const prefix = before && !/\s$/.test(before) ? ' ' : ''
+    const suffix = after && !/^\s/.test(after) ? ' ' : ''
+    const insertion = `${prefix}<${tagId}>${suffix}`
+    updateLine(i, { bengali: before + insertion + after })
+    setTagPicker(null)
+    requestAnimationFrame(() => {
+      const next = bengaliRefs.current[i]
+      if (!next) return
+      const cursor = (before + insertion).length
+      next.focus()
+      next.setSelectionRange(cursor, cursor)
+    })
   }
 
   function onNumericBlur(line, i, key) {
@@ -269,6 +302,9 @@ export default function ScriptEditor({
                   <span className="char-count">{(line.bengali || '').length} chars</span>
                 </div>
                 <textarea
+                  ref={(el) => {
+                    bengaliRefs.current[i] = el
+                  }}
                   value={line.bengali}
                   onChange={(e) => updateLine(i, { bengali: e.target.value })}
                   rows="1"
@@ -279,10 +315,62 @@ export default function ScriptEditor({
                   placeholder="বাংলা কবিতার লাইন লিখুন…"
                   onClick={(e) => e.stopPropagation()}
                 />
-                <p className="mt-1 text-[10.5px] leading-snug text-fg-3">
-                  Voice tags: {ALLOWED_SPEECH_TAGS.map((tag) => `<${tag}>`).join(' ')} ·
-                  max 1/line, 2/script · most lines need none
-                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] leading-snug text-fg-3">
+                  <span>
+                    Vocal tags &lt;tag&gt; (or [tag]) · {tagsUsed}/{MAX_TAGS_PER_SCRIPT} used
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm !px-1.5 !py-0.5 !text-[10px]"
+                    title="Insert a vocal tag at the cursor"
+                    aria-expanded={tagPicker === i}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      select(i)
+                      setTagPicker(tagPicker === i ? null : i)
+                    }}
+                  >
+                    + Tag
+                  </button>
+                </div>
+                {tagPicker === i && (
+                  <div
+                    className="mt-1.5 max-h-56 space-y-1.5 overflow-y-auto rounded-md border border-line bg-panel p-2"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {TAG_CATEGORIES.map((category) => {
+                      const tags = TAG_REGISTRY.filter((tag) => tag.category === category.id)
+                      if (!tags.length) return null
+                      return (
+                        <div key={category.id}>
+                          <div className="mb-0.5 text-[10px] font-semibold text-fg-2">
+                            {category.label}
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {tags.map((tag) => (
+                              <button
+                                key={tag.id}
+                                type="button"
+                                className="rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-2 hover:border-accent hover:text-accent-text"
+                                title={tag.when}
+                                onClick={() => insertTag(i, tag.id)}
+                              >
+                                &lt;{tag.id}&gt;
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )
+                    })}
+                    <p className="pt-1 text-[10px] leading-snug text-fg-3">
+                      Gemini uses all tags; Edge/ElevenLabs strip vocal tags and render
+                      short/long pauses as silence.
+                      {ttsEngine && ttsEngine !== 'gemini-tts'
+                        ? ' Current engine: no vocal-tag support.'
+                        : ''}
+                    </p>
+                  </div>
+                )}
                 {lineIssues.map((issue, idx) => (
                   <p
                     key={idx}

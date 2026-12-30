@@ -1,0 +1,333 @@
+{
+  "version": 1,
+  "categories": [
+    {"id": "joy", "label": "Laughter & Joy"},
+    {"id": "sadness", "label": "Sadness, Pain & Frustration"},
+    {"id": "anger", "label": "Anger & Disapproval"},
+    {"id": "shock", "label": "Shock, Fear & Loud Calls"},
+    {"id": "breathing", "label": "Breathing & Relief"},
+    {"id": "physical", "label": "Physical Sounds & Pauses"}
+  ],
+  "tags": [
+    {
+      "id": "cheer",
+      "category": "joy",
+      "when": "celebration, victory, encouragement or good news",
+      "placement": "any",
+      "sustained": false,
+      "aliases": ["cheers"]
+    },
+    {
+      "id": "laugh",
+      "category": "joy",
+      "when": "a normal, genuine laugh at a joke or funny line",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["laughs", "laughing"]
+    },
+    {
+      "id": "laughter",
+      "category": "joy",
+      "when": "longer or shared laughter across a scene",
+      "placement": "inline",
+      "sustained": true,
+      "aliases": []
+    },
+    {
+      "id": "chuckle",
+      "category": "joy",
+      "when": "a quiet, low or private amused laugh",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["chuckling"]
+    },
+    {
+      "id": "chuckles",
+      "category": "joy",
+      "when": "a light chuckle used as a brief reaction mid-line",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "giggle",
+      "category": "joy",
+      "when": "a shy, playful or nervous high-pitched laugh",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["giggling"]
+    },
+    {
+      "id": "snicker",
+      "category": "joy",
+      "when": "a suppressed or mocking laugh at someone else's mistake",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["snickering"]
+    },
+    {
+      "id": "cackle",
+      "category": "joy",
+      "when": "a harsh, sharp villainous or eccentric laugh",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "cry",
+      "category": "sadness",
+      "when": "grief, deep hurt or an emotional line",
+      "placement": "any",
+      "sustained": true,
+      "aliases": ["crying"]
+    },
+    {
+      "id": "sob",
+      "category": "sadness",
+      "when": "breaking down under emotional pressure, sobbing",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["sobbing"]
+    },
+    {
+      "id": "whimper",
+      "category": "sadness",
+      "when": "fear, helplessness or physical pain, a weak whimper",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["whimpering"]
+    },
+    {
+      "id": "moan",
+      "category": "sadness",
+      "when": "intense pain or deep exasperation, a long moan",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["moaning"]
+    },
+    {
+      "id": "groan",
+      "category": "sadness",
+      "when": "irritation, tiredness or pain; a heavy groan",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["groaning"]
+    },
+    {
+      "id": "argh",
+      "category": "sadness",
+      "when": "strong frustration, anger or annoyance",
+      "placement": "start",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "sigh",
+      "category": "sadness",
+      "when": "tiredness, resignation, relief or disappointment",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["sighing"]
+    },
+    {
+      "id": "sighs",
+      "category": "sadness",
+      "when": "a natural sighing reaction in a flowing sentence",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "growl",
+      "category": "anger",
+      "when": "a threat or suppressed deep anger",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["growling"]
+    },
+    {
+      "id": "grr",
+      "category": "anger",
+      "when": "cartoonish or expressive mild-to-medium anger",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "grunt",
+      "category": "anger",
+      "when": "lifting something heavy, physical effort or reluctant agreement",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["grunting"]
+    },
+    {
+      "id": "hiss",
+      "category": "anger",
+      "when": "intimidation, contempt or secretive anger",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["hissing"]
+    },
+    {
+      "id": "snort",
+      "category": "anger",
+      "when": "disdainful or amused snort at something absurd",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["snorting"]
+    },
+    {
+      "id": "pff",
+      "category": "anger",
+      "when": "dismissiveness or disbelief, brushing something off",
+      "placement": "start",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "tsk",
+      "category": "anger",
+      "when": "disapproval, regret or annoyance at a mistake",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "gasp",
+      "category": "shock",
+      "when": "sudden surprise, fear or disbelief",
+      "placement": "any",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "scream",
+      "category": "shock",
+      "when": "terror, extreme fear or danger",
+      "placement": "any",
+      "sustained": false,
+      "aliases": ["screaming"]
+    },
+    {
+      "id": "shriek",
+      "category": "shock",
+      "when": "a sharp, high-pitched cry of sudden fear or excitement",
+      "placement": "any",
+      "sustained": false,
+      "aliases": ["shrieking"]
+    },
+    {
+      "id": "shout",
+      "category": "shock",
+      "when": "calling someone from afar or speaking loudly in a crowd",
+      "placement": "any",
+      "sustained": false,
+      "aliases": ["shouting"]
+    },
+    {
+      "id": "breath",
+      "category": "breathing",
+      "when": "a natural breath to make the line feel real",
+      "placement": "any",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "exhales",
+      "category": "breathing",
+      "when": "releasing tension, calming down or finishing hard work",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["exhale", "exhaling"]
+    },
+    {
+      "id": "heavy breath",
+      "category": "breathing",
+      "when": "fear, suspense, anger or heavy fatigue",
+      "placement": "any",
+      "sustained": true,
+      "aliases": ["heavy-breath", "heavy-breathing"]
+    },
+    {
+      "id": "pant",
+      "category": "breathing",
+      "when": "after running, hard effort or panic, fast breathing",
+      "placement": "any",
+      "sustained": true,
+      "aliases": ["panting"]
+    },
+    {
+      "id": "phew",
+      "category": "breathing",
+      "when": "relief after escaping danger or trouble",
+      "placement": "start",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "cough",
+      "category": "physical",
+      "when": "illness, smoke or an uncomfortable pause",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["coughing"]
+    },
+    {
+      "id": "throat-clearing",
+      "category": "physical",
+      "when": "before speaking, breaking awkward silence or warning someone",
+      "placement": "start",
+      "sustained": false,
+      "aliases": ["throat clearing", "throat-clearing sound"]
+    },
+    {
+      "id": "sneeze",
+      "category": "physical",
+      "when": "cold, dust or comic relief",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": ["sneezing"]
+    },
+    {
+      "id": "yawn",
+      "category": "physical",
+      "when": "sleepiness, boredom or fatigue",
+      "placement": "any",
+      "sustained": false,
+      "aliases": ["yawning"]
+    },
+    {
+      "id": "whispering",
+      "category": "physical",
+      "when": "secret talk, suspense or quiet surroundings; sustained delivery",
+      "placement": "start",
+      "sustained": true,
+      "aliases": ["whisper", "whisperingly"]
+    },
+    {
+      "id": "whispers",
+      "category": "physical",
+      "when": "a specific short phrase whispered, not the whole line",
+      "placement": "inline",
+      "sustained": false,
+      "aliases": []
+    },
+    {
+      "id": "short pause",
+      "category": "physical",
+      "when": "a brief dramatic beat at a phrase boundary",
+      "placement": "pause",
+      "sustained": false,
+      "aliases": ["short-pause"]
+    },
+    {
+      "id": "long pause",
+      "category": "physical",
+      "when": "a long silence for deep thought, suspense or emotion",
+      "placement": "pause",
+      "sustained": false,
+      "aliases": ["long-pause"]
+    }
+  ]
+}

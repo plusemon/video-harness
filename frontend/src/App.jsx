@@ -1122,6 +1122,7 @@ export default function App() {
           warnings={scriptWarnings}
           activeIndex={activeIndex}
           dirty={audioStale}
+          ttsEngine={settings.tts_engine}
           onLinesChange={changeLines}
           onActiveIndexChange={setActiveIndex}
         />

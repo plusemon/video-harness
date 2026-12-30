@@ -104,7 +104,7 @@ class TestScriptValidation(unittest.TestCase):
     def test_detects_duplicates_and_bad_tags(self) -> None:
         bad = _script(
             lines=[
-                VerseLine(bengali="একই লাইন <giggle>", urdu="ایک"),
+                VerseLine(bengali="একই লাইন <bogus>", urdu="ایک"),
                 VerseLine(bengali="একই লাইন", urdu="دو"),
                 VerseLine(bengali="তিন <sigh> <laugh>", urdu="تین"),
                 VerseLine(bengali="চার", urdu="چار"),
@@ -192,7 +192,7 @@ class TestScriptRepairAndCleanup(unittest.TestCase):
     def test_cleanup_fallback_strips_bad_content_and_reports_residual(self) -> None:
         bad = _script(
             lines=[
-                VerseLine(bengali="রাতের নীরবতা <giggle>", urdu="آంکھوں کا آنسو"),
+                VerseLine(bengali="রাতের নীরবতা <bogus>", urdu="آంکھوں کا آنسو"),
                 VerseLine(bengali="দ্বিতীয় লাইন", urdu="دوسری سطر"),
                 VerseLine(bengali="তৃতীয় লাইন", urdu="تیسری سطر"),
                 VerseLine(bengali="চতুর্থ লাইন", urdu="چوتھی سطر"),
@@ -203,7 +203,7 @@ class TestScriptRepairAndCleanup(unittest.TestCase):
             with patch("agent._call_provider", return_value=bad) as mocked:
                 script = generate_script("একাকীত্ব", cfg, provider="gemini", line_count=5)
         self.assertEqual(mocked.call_count, 2)
-        self.assertNotIn("<giggle>", script.lines[0].bengali)
+        self.assertNotIn("<bogus>", script.lines[0].bengali)
         self.assertNotIn("\u0c02", script.lines[0].urdu)
         self.assertTrue(any("Expected exactly 5 lines" in i for i in validate_script(script, "Urdu", 5)))
 
@@ -246,6 +246,61 @@ class TestScriptRepairAndCleanup(unittest.TestCase):
         self.assertIn("Good placement", prompt)
         self.assertIn("Bad placement", prompt)
         self.assertIn("Avoid tags on the hook line", prompt)
+
+
+    def test_accepts_new_tags_square_syntax_and_three_tag_budget(self) -> None:
+        lines = [
+            VerseLine(bengali="<whispering> শোনো...", urdu="سنو", style="hushed"),
+            VerseLine(bengali="কথা <short pause> শেষ", urdu="بات", style="warm"),
+            VerseLine(bengali="তিন [Giggle] বলে", urdu="تین", style="playful"),
+            VerseLine(bengali="চার", urdu="چار", style="warm"),
+        ]
+        script = _script(lines=lines)
+        self.assertEqual(validate_script(script, "Urdu", 4), [])
+
+        too_many = _script(
+            lines=lines[:3]
+            + [VerseLine(bengali="চার <tsk>", urdu="چار", style="warm")]
+        )
+        joined = " ".join(validate_script(too_many, "Urdu", 4))
+        self.assertIn("at most 3", joined)
+
+    def test_tags_rejected_in_urdu_and_title(self) -> None:
+        script = _script(
+            lines=[
+                VerseLine(bengali="এক", urdu="ایک <laugh>", style="warm"),
+                VerseLine(bengali="দুই", urdu="دو", style="warm"),
+                VerseLine(bengali="তিন", urdu="تین", style="warm"),
+                VerseLine(bengali="চার", urdu="چار", style="warm"),
+            ]
+        )
+        script.title = "নীরব <sigh> রাত"
+        joined = " ".join(validate_script(script, "Urdu", 4))
+        self.assertIn("Urdu translation must not contain speech tags", joined)
+        self.assertIn("title must not contain speech tags", joined)
+
+    def test_lint_warns_about_hook_and_sustained_tags(self) -> None:
+        from agent import lint_script
+
+        script = _script(
+            lines=[
+                VerseLine(bengali="এক <whispering>", urdu="ایک", style="warm"),
+                VerseLine(bengali="দুই", urdu="دو", style="warm"),
+                VerseLine(bengali="তিন", urdu="تین", style="warm"),
+                VerseLine(bengali="চার", urdu="چار", style="warm"),
+            ]
+        )
+        warnings = " ".join(lint_script(script))
+        self.assertIn("hook line", warnings)
+        self.assertIn("sustained delivery", warnings)
+
+    def test_prompt_lists_new_tags_and_tag_hierarchy(self) -> None:
+        prompt = _build_prompt("একাকীত্ব", "Urdu")
+        for tag in ("<whispering>", "<heavy breath>", "<long pause>", "<tsk>"):
+            self.assertIn(tag, prompt)
+        self.assertIn("40 tags", prompt)
+        self.assertIn("at most 3 tags", prompt)
+        self.assertIn("point-in-time", prompt)
 
 
 class TestScriptApi(unittest.TestCase):

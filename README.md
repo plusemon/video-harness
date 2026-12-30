@@ -77,13 +77,42 @@ OpenAI-compatible endpoints). ElevenLabs is optional — Edge TTS works free.
 
 Generated scripts carry a script-level `mood` and a short English `style`
 direction per line (under 60 characters, 8 words max) derived from the full
-script context. Inline vocal tags are limited to `<laugh>`, `<sigh>`,
-`<short pause>` and `<breath>` — at most one per line and two per script, at a
-natural word/punctuation boundary, with most lines carrying none. Tags are
-sent to Gemini TTS but stripped from subtitles. Manual edits validate the same
-tag rules; `style` is optional for manual lines (empty means plain TTS). The
-script prompt prefers per-line `style` over tags and guides the model to
-choose `mood`, then styles, then tags in that order.
+script context. Inline vocal tags use **canonical angle brackets** — `<sigh>` —
+matching Gemini TTS; square brackets (`[sigh]`) are also accepted on input and
+normalized to angle brackets. Tags are stripped from subtitles and captions.
+
+There are **40 supported tags**, grouped into 6 categories:
+
+- **Laughter & Joy:** `cheer`, `laugh`, `laughter`, `chuckle`, `chuckles`,
+  `giggle`, `snicker`, `cackle`
+- **Sadness, Pain & Frustration:** `cry`, `sob`, `whimper`, `moan`, `groan`,
+  `argh`, `sigh`, `sighs`
+- **Anger & Disapproval:** `growl`, `grr`, `grunt`, `hiss`, `snort`, `pff`, `tsk`
+- **Shock, Fear & Loud Calls:** `gasp`, `scream`, `shriek`, `shout`
+- **Breathing & Relief:** `breath`, `exhales`, `heavy breath`, `pant`, `phew`
+- **Physical Sounds & Pauses:** `cough`, `throat-clearing`, `sneeze`, `yawn`,
+  `whispering`, `whispers`, `short pause`, `long pause`
+
+Rules: at most **1 tag per line** and **3 per script**, at a natural
+word/punctuation boundary, never glued inside a word and never adjacent to
+another tag. Tags must be English and belong only in the Bengali spoken line —
+not in `urdu`, `style`, `mood` or `title`. Prefer `style` for sustained
+delivery (e.g. whispering, breathless, tearful); reserve inline tags for
+momentary vocal bursts and pauses, and avoid tagging the hook or final line
+unless essential.
+
+The script prompt prefers per-line `style` over tags and guides the model to
+choose `mood`, then styles, then tags in that order. Manual edits validate the
+same tag rules; `style` is optional for manual lines (empty means plain TTS).
+The editor exposes a categorized **+ Tag** picker for all 40 tags and shows the
+same validation as the backend.
+
+**Provider support**
+
+| Engine | Inline vocal tags | Pause tags |
+| --- | --- | --- |
+| Gemini TTS | All 40 tags sent inline | Sent to Gemini |
+| Edge TTS / ElevenLabs | Stripped (with a logged warning) | Split into real inserted silence (short 250 ms, long 700 ms) |
 
 Gemini's free tier allows **10 requests per day per model**, resetting at
 midnight Pacific. The studio shows today's count for each model and never
@@ -152,6 +181,7 @@ Uploaded assets are stored in `assets/backgrounds/`, `assets/bg_music/` and
 | Method & route | Purpose |
 | --- | --- |
 | `GET /api/health` | Server status, configured keys, UI defaults |
+| `GET /api/speech-tags` | Shared 40-tag registry, categories and editor limits |
 | `GET /api/voices/elevenlabs` | List ElevenLabs voices (server-side API key) |
 | `POST /api/voices/gemini/preview` | Generate/cache a Gemini Draft voice preview |
 | `POST /api/voices/edge/preview` | Generate/cache an Edge TTS voice preview |
