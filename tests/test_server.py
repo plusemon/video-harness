@@ -211,6 +211,25 @@ class TestServerHelpers(unittest.TestCase):
         self.assertEqual(payload[0]["style"], "warm")
         self.assertEqual(payload[0]["bengali"], "লাইন")
 
+    def test_manual_lines_validate_tags_and_optional_style(self) -> None:
+        verses = _verse_lines(
+            [LineInput(bengali="বাতাস <sigh> বলে", urdu="سطر", style="")]
+        )
+        self.assertEqual(verses[0].style, "")
+        self.assertIn("<sigh>", verses[0].bengali)
+
+        for bad in (
+            [LineInput(bengali="বাতাস <giggle> বলে")],
+            [LineInput(bengali="বাতাস <laugh> <breath> বলে")],
+            [LineInput(bengali="বাতা<sigh>স বলে")],
+            [LineInput(bengali="এক", style="খুব দুঃখের")],
+            [LineInput(bengali="এক", style="x" * 70)],
+            [LineInput(bengali="এক <sigh>"), LineInput(bengali="দুই <laugh>"), LineInput(bengali="তিন <breath>")],
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                _verse_lines(bad)
+            self.assertEqual(ctx.exception.status_code, 400)
+
     def test_elevenlabs_model_flows_and_defaults_to_bengali_capable_v3(self) -> None:
         cfg = AppConfig()
         self.assertEqual(cfg.audio.elevenlabs_model_id, "eleven_v3")

@@ -85,6 +85,7 @@ class TestGeminiTTS(unittest.TestCase):
         }
         script = ReelScript.model_validate_json(json.dumps(old_payload))
         self.assertEqual(script.lines[0].style, "")
+        self.assertEqual(script.mood, "")
         self.assertEqual(VerseLine(bengali="ক").style, "")
 
     def test_script_prompt_requests_style_per_line(self) -> None:

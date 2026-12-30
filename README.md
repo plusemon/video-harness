@@ -73,6 +73,18 @@ OpenAI-compatible endpoints). ElevenLabs is optional — Edge TTS works free.
   Voice previews use one fixed Bangla sentence with Draft and are cached
   permanently (a new preview costs 1 Draft request).
 
+### Tone, style and speech tags
+
+Generated scripts carry a script-level `mood` and a short English `style`
+direction per line (under 60 characters, 8 words max) derived from the full
+script context. Inline vocal tags are limited to `<laugh>`, `<sigh>`,
+`<short pause>` and `<breath>` — at most one per line and two per script, at a
+natural word/punctuation boundary, with most lines carrying none. Tags are
+sent to Gemini TTS but stripped from subtitles. Manual edits validate the same
+tag rules; `style` is optional for manual lines (empty means plain TTS). The
+script prompt prefers per-line `style` over tags and guides the model to
+choose `mood`, then styles, then tags in that order.
+
 Gemini's free tier allows **10 requests per day per model**, resetting at
 midnight Pacific. The studio shows today's count for each model and never
 switches models automatically on a 429. Identical scripts are served from

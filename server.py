@@ -24,7 +24,21 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import requests
 
-from agent import ReelScript, VerseLine, generate_script
+from agent import (
+    ALLOWED_SPEECH_TAGS,
+    MAX_STYLE_CHARS,
+    MAX_STYLE_WORDS,
+    MAX_TAGS_PER_LINE,
+    MAX_TAGS_PER_SCRIPT,
+    SPEECH_TAG_RE,
+    ReelScript,
+    VerseLine,
+    _clean_direction,
+    _direction_issue,
+    _tag_boundary_issues,
+    generate_script,
+    generate_script_checked,
+)
 from audio import (
     GEMINI_TTS_MODELS,
     _edge_tts_synthesize_async,
@@ -165,6 +179,9 @@ class ScriptGenerateRequest(BaseModel):
     topic: str = Field(min_length=1, max_length=500)
     provider: Literal["auto", "gemini", "openai"] = "auto"
     secondary_lang: str = "Urdu"
+    tone: str = Field(default="", max_length=100)
+    line_count: int | None = Field(default=None, ge=4, le=10)
+    audience: str = Field(default="", max_length=200)
     run_id: str | None = None
 
 
@@ -176,6 +193,7 @@ class AudioGenerateRequest(BaseModel):
     run_id: str | None = None
     topic: str = ""
     title: str = ""
+    mood: str = ""
     lines: list[LineInput] = Field(min_length=1)
     settings: Settings = Field(default_factory=Settings)
     align: Literal[
@@ -357,21 +375,69 @@ def _apply_settings(cfg: AppConfig, s: Settings) -> None:
 
 def _verse_lines(lines: list[LineInput]) -> list[VerseLine]:
     verses: list[VerseLine] = []
+    total_tags = 0
+    allowed_hint = ", ".join(f"<{tag}>" for tag in ALLOWED_SPEECH_TAGS)
     for i, line in enumerate(lines):
         bengali = line.bengali.strip()
         if not bengali:
             raise HTTPException(
                 status_code=400, detail=f"Line {i + 1}: Bengali text is required."
             )
+        raw_tags = [tag.strip().lower() for tag in SPEECH_TAG_RE.findall(bengali)]
+        bad_tags = [tag for tag in raw_tags if tag not in ALLOWED_SPEECH_TAGS]
+        if bad_tags:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Line {i + 1}: unsupported speech tag <{bad_tags[0]}>; "
+                    f"allowed tags are {allowed_hint}."
+                ),
+            )
+        if len(raw_tags) > MAX_TAGS_PER_LINE:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Line {i + 1}: uses {len(raw_tags)} speech tags; at most "
+                    f"{MAX_TAGS_PER_LINE} per line is allowed."
+                ),
+            )
+        boundary_issues = _tag_boundary_issues(bengali)
+        if boundary_issues:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Line {i + 1}: {boundary_issues[0]}.",
+            )
+        total_tags += len(raw_tags)
+        style = _clean_direction(line.style or "")
+        if style:
+            style_issue = _direction_issue(
+                f"Line {i + 1}: delivery style",
+                line.style,
+                MAX_STYLE_CHARS,
+                MAX_STYLE_WORDS,
+            )
+            if style_issue:
+                raise HTTPException(
+                    status_code=400,
+                    detail=style_issue + ("" if style_issue.endswith(".") else "."),
+                )
         verses.append(
             VerseLine(
                 bengali=bengali,
                 urdu=line.urdu.strip(),
-                style=(line.style or "").strip(),
+                style=style,
             )
         )
     if not verses:
         raise HTTPException(status_code=400, detail="At least one script line is required.")
+    if total_tags > MAX_TAGS_PER_SCRIPT:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Script uses {total_tags} speech tags; at most "
+                f"{MAX_TAGS_PER_SCRIPT} in the whole script is allowed."
+            ),
+        )
     return verses
 
 
@@ -773,11 +839,14 @@ def api_generate_script(payload: ScriptGenerateRequest) -> dict[str, Any]:
     if not topic:
         raise HTTPException(status_code=400, detail="Topic is required.")
     try:
-        script = generate_script(
+        script, warnings = generate_script_checked(
             topic=topic,
             config=cfg,
             provider=payload.provider,
             secondary_lang=payload.secondary_lang or "Urdu",
+            tone=payload.tone,
+            line_count=payload.line_count,
+            audience=payload.audience,
         )
     except Exception as exc:  # noqa: BLE001 - surface provider errors to the UI
         raise HTTPException(status_code=502, detail=f"Script generation failed: {exc}") from exc
@@ -801,11 +870,21 @@ def api_generate_script(payload: ScriptGenerateRequest) -> dict[str, Any]:
     meta["lines"] = script_data["lines"]
     meta["segments"] = []
     meta["script"] = script_data
+    meta["script_options"] = {
+        "tone": payload.tone.strip(),
+        "line_count": payload.line_count,
+        "audience": payload.audience.strip(),
+    }
     meta["has_script"] = True
     meta.pop("rendered_at", None)
     _write_json(run_dir / "script.json", script_data)
     _save_run_meta(run_dir, meta)
-    return {"run_id": run_id, "script": script_data, "run": _run_public(run_id, meta, run_dir)}
+    return {
+        "run_id": run_id,
+        "script": script_data,
+        "warnings": warnings,
+        "run": _run_public(run_id, meta, run_dir),
+    }
 
 
 @app.get("/api/assets")
@@ -928,11 +1007,13 @@ def api_generate_audio(payload: AudioGenerateRequest) -> dict[str, Any]:
     if old_video.exists():
         old_video.unlink()
 
+    mood = payload.mood.strip() or (meta.get("script") or {}).get("mood", "")
     _write_json(
         run_dir / "script.json",
         {
             "topic": meta.get("topic", ""),
             "title": meta.get("title", ""),
+            "mood": mood,
             "lines": [{"bengali": v.bengali, "urdu": v.urdu, "style": v.style} for v in verses],
             "bg_prompt": (meta.get("script") or {}).get("bg_prompt", ""),
         },

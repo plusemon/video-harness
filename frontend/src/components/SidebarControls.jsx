@@ -144,6 +144,7 @@ export default function SidebarControls({
   settings,
   selected,
   topic,
+  scriptOptions = { tone: 'auto', lineCount: 'auto', audience: '' },
   assets,
   fonts = { bengali: [], urdu: [] },
   captionTab = 'bengali',
@@ -153,6 +154,7 @@ export default function SidebarControls({
   openSection = 'concept',
   onOpenSectionChange,
   onTopicChange,
+  onScriptOptionsChange,
   onSettingsChange,
   onQuotaChange,
   onSelectedChange,
@@ -450,6 +452,60 @@ export default function SidebarControls({
               <option value="gemini">Gemini</option>
               <option value="openai">OpenAI / compatible</option>
             </Select>
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="script-tone">
+              Tone
+            </label>
+            <Select
+              id="script-tone"
+              value={scriptOptions.tone}
+              onChange={(e) => onScriptOptionsChange?.('tone', e.target.value)}
+            >
+              <option value="auto">Auto (match the topic)</option>
+              <option value="emotional">Emotional</option>
+              <option value="romantic">Romantic</option>
+              <option value="motivational">Motivational</option>
+              <option value="reflective">Reflective</option>
+              <option value="spiritual">Spiritual</option>
+              <option value="melancholic">Melancholic</option>
+              <option value="playful">Playful</option>
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="field">
+              <label className="field-label" htmlFor="script-lines">
+                Lines
+              </label>
+              <Select
+                id="script-lines"
+                value={scriptOptions.lineCount}
+                onChange={(e) => onScriptOptionsChange?.('lineCount', e.target.value)}
+              >
+                <option value="auto">Auto (6–8)</option>
+                {[4, 5, 6, 7, 8, 9, 10].map((n) => (
+                  <option key={n} value={String(n)}>
+                    {n} lines
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="script-audience">
+                Audience
+              </label>
+              <input
+                id="script-audience"
+                type="text"
+                value={scriptOptions.audience}
+                onChange={(e) => onScriptOptionsChange?.('audience', e.target.value)}
+                maxLength={200}
+                className="field-input"
+                placeholder="e.g. students"
+              />
+            </div>
           </div>
 
           {health && !hasLlmKey && (

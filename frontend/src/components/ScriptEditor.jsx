@@ -12,9 +12,15 @@ import {
   Mic2,
   AlertTriangle,
 } from 'lucide-react'
+import {
+  ALLOWED_SPEECH_TAGS,
+  MAX_STYLE_CHARS,
+  validateAudioLines,
+} from '../speechTags.js'
 
 export default function ScriptEditor({
   lines,
+  warnings = [],
   activeIndex,
   dirty = false,
   onLinesChange,
@@ -23,6 +29,7 @@ export default function ScriptEditor({
   const listEl = useRef(null)
   // Which optional fields are open, per line index: { [i]: { urdu, style } }.
   const [expanded, setExpanded] = useState({})
+  const audioIssues = validateAudioLines(lines)
 
   function select(i) {
     onActiveIndexChange(Math.min(Math.max(0, i), Math.max(0, lines.length - 1)))
@@ -111,6 +118,23 @@ export default function ScriptEditor({
         </div>
       </div>
 
+      {/* Validation warnings from script generation */}
+      {warnings.length > 0 && (
+        <div className="mx-3 mb-2 shrink-0">
+          <div className="notice" role="status">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <div className="min-w-0 space-y-0.5">
+              <div className="font-semibold">Script warnings</div>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {warnings.map((warning, idx) => (
+                  <li key={idx}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Scrollable list */}
       <div ref={listEl} className="panel-scroll script-list min-h-0 flex-1">
         {!lines.length && (
@@ -139,6 +163,7 @@ export default function ScriptEditor({
           const open = expanded[i] || {}
           const hasUrdu = !!(line.urdu || '').trim()
           const hasStyle = !!(line.style || '').trim()
+          const lineIssues = audioIssues.filter((issue) => issue.index === i)
           return (
             <article
               key={i}
@@ -254,6 +279,19 @@ export default function ScriptEditor({
                   placeholder="বাংলা কবিতার লাইন লিখুন…"
                   onClick={(e) => e.stopPropagation()}
                 />
+                <p className="mt-1 text-[10.5px] leading-snug text-fg-3">
+                  Voice tags: {ALLOWED_SPEECH_TAGS.map((tag) => `<${tag}>`).join(' ')} ·
+                  max 1/line, 2/script · most lines need none
+                </p>
+                {lineIssues.map((issue, idx) => (
+                  <p
+                    key={idx}
+                    className="mt-1 text-[10.5px] leading-snug text-danger-text"
+                    role="alert"
+                  >
+                    {issue.message}
+                  </p>
+                ))}
 
                 <div className="disclosure-row">
                   <button
@@ -345,6 +383,9 @@ export default function ScriptEditor({
                       <label className="field-caption" htmlFor={`style-${i}`}>
                         Delivery style (Gemini TTS)
                       </label>
+                      <span className="char-count">
+                        {(line.style || '').length}/{MAX_STYLE_CHARS}
+                      </span>
                     </div>
                     <input
                       id={`style-${i}`}
@@ -356,6 +397,10 @@ export default function ScriptEditor({
                       placeholder="e.g. warm, slow storytelling — empty for plain TTS"
                       onClick={(e) => e.stopPropagation()}
                     />
+                    <p className="mt-1 text-[10.5px] leading-snug text-fg-3">
+                      Short English direction that fits this line's emotion and the overall
+                      mood.
+                    </p>
                   </div>
                 )}
               </div>

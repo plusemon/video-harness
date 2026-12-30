@@ -28,6 +28,7 @@ import SidebarControls from './components/SidebarControls.jsx'
 import PreviewCanvas from './components/PreviewCanvas.jsx'
 import ScriptEditor from './components/ScriptEditor.jsx'
 import { CAPTION_DEFAULTS } from './captions.js'
+import { validateAudioLines } from './speechTags.js'
 
 // ---------------------------------------------------------------------------
 // Helpers: API, logging, timings
@@ -181,6 +182,12 @@ export default function App() {
 
   const [topic, setTopic] = useState('')
   const [scriptTitle, setScriptTitle] = useState('')
+  const [scriptOptions, setScriptOptions] = useState({
+    tone: 'auto',
+    lineCount: 'auto',
+    audience: '',
+  })
+  const [scriptWarnings, setScriptWarnings] = useState([])
   const [runId, setRunId] = useState(null)
   const [lines, setLines] = useState([])
   const [activeIndex, setActiveIndex] = useState(0)
@@ -368,18 +375,25 @@ export default function App() {
     }
     setBusy('script')
     setErrorBanner(null)
+    setScriptWarnings([])
     pushLog(`Requesting script from "${settings.provider}" provider for: ${t}`)
     try {
       const data = await postJson('/api/script/generate', {
         topic: t,
         provider: settings.provider,
+        tone: scriptOptions.tone === 'auto' ? '' : scriptOptions.tone,
+        line_count:
+          scriptOptions.lineCount === 'auto' ? null : Number(scriptOptions.lineCount),
+        audience: scriptOptions.audience.trim(),
       })
       const title = data.script?.title || t
       const nextLines = estimateTimings(data.script?.lines || [])
+      const warnings = Array.isArray(data.warnings) ? data.warnings : []
       setRunId(data.run_id)
       setScriptTitle(title)
       setLines(nextLines)
       setActiveIndex(0)
+      setScriptWarnings(warnings)
       setAudioUrl(null)
       setVideoUrl(null)
       setAudioDuration(0)
@@ -391,6 +405,9 @@ export default function App() {
         `Script ready — ${nextLines.length} lines · "${title}" · run ${data.run_id}`,
         'success',
       )
+      if (warnings.length) {
+        pushLog(`Script warnings: ${warnings.join(' · ')}`, 'warn')
+      }
       await loadRuns()
     } catch (err) {
       pushLog(err.message, 'error')
@@ -420,6 +437,12 @@ export default function App() {
     if (emptyIdx !== -1) {
       pushLog(`Line ${emptyIdx + 1} has no Bengali text. Fill it in before generating audio.`, 'warn')
       setActiveIndex(emptyIdx)
+      return
+    }
+    const audioIssues = validateAudioLines(payloadLines)
+    if (audioIssues.length) {
+      pushLog(audioIssues[0].message, 'warn')
+      setActiveIndex(audioIssues[0].index)
       return
     }
     setBusy('audio')
@@ -561,6 +584,7 @@ export default function App() {
       setRunId(r.run_id)
       setTopic(r.topic || '')
       setScriptTitle(r.title || '')
+      setScriptWarnings([])
 
       const source = r.lines && r.lines.length ? r.lines : r.script?.lines || []
       let mapped = source.map((l) => ({
@@ -995,6 +1019,10 @@ export default function App() {
           settings={settings}
           selected={selected}
           topic={topic}
+          scriptOptions={scriptOptions}
+          onScriptOptionsChange={(key, value) =>
+            setScriptOptions((prev) => ({ ...prev, [key]: value }))
+          }
           assets={assets}
           fonts={fonts}
           captionTab={captionTab}
@@ -1056,6 +1084,7 @@ export default function App() {
 
         <ScriptEditor
           lines={lines}
+          warnings={scriptWarnings}
           activeIndex={activeIndex}
           dirty={audioStale}
           onLinesChange={changeLines}
