@@ -1372,38 +1372,212 @@ export default function SidebarControls({
           <div className="thumb-grid">
             <button
               type="button"
-              className={`thumb thumb-none ${!selected.overlay ? 'is-selected' : ''}`}
+              className={`thumb thumb-none ${
+                (settings.overlay_source || 'asset') === 'none' ||
+                ((settings.overlay_source || 'asset') !== 'generated' && !selected.overlay)
+                  ? 'is-selected'
+                  : ''
+              }`}
               title="No particle overlay"
-              onClick={() => onSelectedChange('overlay', null)}
+              onClick={() => {
+                onSelectedChange('overlay', null)
+                onSettingsChange('overlay_source', 'none')
+              }}
             >
               <Ban className="h-4 w-4" />
               <span className="absolute bottom-1 text-[9px] font-semibold">None</span>
             </button>
 
-            {assets.overlay.map((asset) => (
-              <button
-                key={asset.name}
-                type="button"
-                className={`thumb ${selected.overlay === asset.name ? 'is-selected' : ''}`}
-                title={asset.name}
-                onClick={() => onSelectedChange('overlay', asset.name)}
-              >
-                <video
-                  src={asset.url + '#t=0.1'}
-                  className="h-full w-full object-cover opacity-85"
-                  muted
-                  playsInline
-                  preload="metadata"
-                ></video>
-                {selected.overlay === asset.name && (
-                  <span className="thumb-check">
-                    <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
-                  </span>
-                )}
-                <span className="thumb-name">{asset.name}</span>
-              </button>
-            ))}
+            <button
+              type="button"
+              className={`thumb thumb-none thumb-generated ${
+                settings.overlay_source === 'generated' ? 'is-selected' : ''
+              }`}
+              title="Generated particles — control count, speed and direction below"
+              onClick={() => onSettingsChange('overlay_source', 'generated')}
+            >
+              <Wand2 className="h-4 w-4" />
+              <span className="absolute bottom-1 text-[9px] font-semibold">Auto</span>
+              {settings.overlay_source === 'generated' && (
+                <span className="thumb-check">
+                  <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
+                </span>
+              )}
+            </button>
+
+            {assets.overlay.map((asset) => {
+              const isSelected =
+                settings.overlay_source !== 'generated' &&
+                settings.overlay_source !== 'none' &&
+                selected.overlay === asset.name
+              return (
+                <button
+                  key={asset.name}
+                  type="button"
+                  className={`thumb ${isSelected ? 'is-selected' : ''}`}
+                  title={asset.name}
+                  onClick={() => {
+                    onSelectedChange('overlay', asset.name)
+                    onSettingsChange('overlay_source', 'asset')
+                  }}
+                >
+                  <video
+                    src={asset.url + '#t=0.1'}
+                    className="h-full w-full object-cover opacity-85"
+                    muted
+                    playsInline
+                    preload="metadata"
+                  ></video>
+                  {isSelected && (
+                    <span className="thumb-check">
+                      <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
+                    </span>
+                  )}
+                  <span className="thumb-name">{asset.name}</span>
+                </button>
+              )
+            })}
           </div>
+
+          {settings.overlay_source === 'generated' && (
+            <div className="field mt-2">
+              <div className="flex items-center justify-between">
+                <label className="field-label !mb-0" htmlFor="ovCount">
+                  Particle count
+                </label>
+                <span className="font-mono text-[11px] text-accent-text">
+                  {Math.round(Number(settings.overlay_count) || 110)}
+                </span>
+              </div>
+              <input
+                id="ovCount"
+                type="range"
+                min="10"
+                max="300"
+                step="5"
+                className="range"
+                value={settings.overlay_count ?? 110}
+                onChange={(e) => onSettingsChange('overlay_count', Number(e.target.value))}
+                style={fillPct(settings.overlay_count ?? 110, 10, 300)}
+              />
+            </div>
+          )}
+
+          {settings.overlay_source === 'generated' && (
+            <div className="field">
+              <div className="flex items-center justify-between">
+                <label className="field-label !mb-0" htmlFor="ovSpeed">
+                  Speed
+                </label>
+                <span className="font-mono text-[11px] text-accent-text">
+                  {Number(settings.overlay_speed ?? 1).toFixed(2)}×
+                </span>
+              </div>
+              <input
+                id="ovSpeed"
+                type="range"
+                min="0.25"
+                max="3"
+                step="0.05"
+                className="range"
+                value={settings.overlay_speed ?? 1}
+                onChange={(e) => onSettingsChange('overlay_speed', Number(e.target.value))}
+                style={fillPct(settings.overlay_speed ?? 1, 0.25, 3)}
+              />
+            </div>
+          )}
+
+          {settings.overlay_source === 'generated' && (
+            <div className="field">
+              <label className="field-label" htmlFor="ovDirection">
+                Direction
+              </label>
+              <Select
+                id="ovDirection"
+                value={settings.overlay_direction || 'up'}
+                onChange={(e) => onSettingsChange('overlay_direction', e.target.value)}
+              >
+                <option value="up">Rising (up)</option>
+                <option value="down">Falling (down)</option>
+                <option value="left">Drifting left</option>
+                <option value="right">Drifting right</option>
+                <option value="diagonal_up">Diagonal up</option>
+                <option value="diagonal_down">Diagonal down</option>
+              </Select>
+            </div>
+          )}
+
+          {settings.overlay_source === 'generated' && (
+            <div className="field">
+              <div className="flex items-center justify-between">
+                <label className="field-label !mb-0" htmlFor="ovSize">
+                  Particle size
+                </label>
+                <span className="font-mono text-[11px] text-accent-text">
+                  {Number(settings.overlay_size ?? 1).toFixed(2)}×
+                </span>
+              </div>
+              <input
+                id="ovSize"
+                type="range"
+                min="0.5"
+                max="2.5"
+                step="0.05"
+                className="range"
+                value={settings.overlay_size ?? 1}
+                onChange={(e) => onSettingsChange('overlay_size', Number(e.target.value))}
+                style={fillPct(settings.overlay_size ?? 1, 0.5, 2.5)}
+              />
+            </div>
+          )}
+
+          {settings.overlay_source === 'generated' && (
+            <div className="field">
+              <div className="flex items-center justify-between">
+                <label className="field-label !mb-0" htmlFor="ovTwinkle">
+                  Twinkle
+                </label>
+                <span className="font-mono text-[11px] text-accent-text">
+                  {Number(settings.overlay_twinkle ?? 1).toFixed(2)}
+                </span>
+              </div>
+              <input
+                id="ovTwinkle"
+                type="range"
+                min="0"
+                max="3"
+                step="0.1"
+                className="range"
+                value={settings.overlay_twinkle ?? 1}
+                onChange={(e) => onSettingsChange('overlay_twinkle', Number(e.target.value))}
+                style={fillPct(settings.overlay_twinkle ?? 1, 0, 3)}
+              />
+            </div>
+          )}
+
+          {settings.overlay_source !== 'none' && (
+            <div className="field">
+              <div className="flex items-center justify-between">
+                <label className="field-label !mb-0" htmlFor="ovOpacity">
+                  Overlay opacity
+                </label>
+                <span className="font-mono text-[11px] text-accent-text">
+                  {Number(settings.overlay_opacity ?? 0.35).toFixed(2)}
+                </span>
+              </div>
+              <input
+                id="ovOpacity"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                className="range"
+                value={settings.overlay_opacity ?? 0.35}
+                onChange={(e) => onSettingsChange('overlay_opacity', Number(e.target.value))}
+                style={fillPct(settings.overlay_opacity ?? 0.35, 0, 1)}
+              />
+            </div>
+          )}
         </Group>
 
         {/* Watermark */}

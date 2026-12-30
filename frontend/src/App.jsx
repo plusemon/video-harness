@@ -142,6 +142,13 @@ const initialSettings = {
   bgm_fade_out_sec: 2.0,
   bg_effect: 'auto',
   bg_effect_intensity: 1.0,
+  overlay_source: 'asset',
+  overlay_count: 110,
+  overlay_speed: 1.0,
+  overlay_direction: 'up',
+  overlay_size: 1.0,
+  overlay_twinkle: 1.0,
+  overlay_opacity: 0.35,
   watermark_text: '@plusemon',
   watermark_position: 'bottom_right',
   ...Object.fromEntries(
@@ -295,7 +302,36 @@ export default function App() {
     [selected.background],
   )
   const musicUrl = useMemo(() => assetUrl('music', selected.music), [selected.music])
-  const overlayActive = !!selected.overlay
+  const overlaySource = settings.overlay_source || 'asset'
+  const overlayUrl = useMemo(
+    () =>
+      overlaySource === 'asset'
+        ? assetUrl('overlay', selected.overlay)
+        : null,
+    [overlaySource, selected.overlay],
+  )
+  const overlayActive =
+    overlaySource === 'generated' ||
+    (overlaySource === 'asset' && !!selected.overlay)
+  const overlayParams = useMemo(
+    () => ({
+      count: Number(settings.overlay_count) || 110,
+      speed: Number(settings.overlay_speed) || 1.0,
+      direction: settings.overlay_direction || 'up',
+      size: Number(settings.overlay_size) || 1.0,
+      twinkle:
+        settings.overlay_twinkle === undefined
+          ? 1.0
+          : Number(settings.overlay_twinkle),
+    }),
+    [
+      settings.overlay_count,
+      settings.overlay_speed,
+      settings.overlay_direction,
+      settings.overlay_size,
+      settings.overlay_twinkle,
+    ],
+  )
 
   const effectCatalog = health?.background_effects?.length
     ? health.background_effects
@@ -1089,6 +1125,14 @@ export default function App() {
           activeIndex={activeIndex}
           onActiveIndexChange={setActiveIndex}
           backgroundUrl={backgroundUrl}
+          overlayUrl={overlayUrl}
+          overlaySource={overlaySource}
+          overlayParams={overlayParams}
+          overlayOpacity={
+            settings.overlay_opacity === undefined
+              ? 0.35
+              : Number(settings.overlay_opacity)
+          }
           overlayActive={overlayActive}
           backgroundEffect={resolvedBackgroundEffect}
           backgroundIntensity={settings.bg_effect_intensity}

@@ -72,6 +72,7 @@ from effects import (
     resolve_background_effect,
 )
 from render import render_video
+from overlays import get_generated_overlay
 from subtitle import build_ass_subtitles
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -156,6 +157,16 @@ class Settings(BaseModel):
         "breathing_zoom",
     ] = "auto"
     bg_effect_intensity: float = Field(default=1.0, ge=0.5, le=1.5)
+    # Particle overlay controls.
+    overlay_source: Literal["none", "asset", "generated"] = "asset"
+    overlay_count: int = Field(default=110, ge=1, le=300)
+    overlay_speed: float = Field(default=1.0, ge=0.25, le=3.0)
+    overlay_direction: Literal[
+        "up", "down", "left", "right", "diagonal_up", "diagonal_down"
+    ] = "up"
+    overlay_size: float = Field(default=1.0, ge=0.5, le=2.5)
+    overlay_twinkle: float = Field(default=1.0, ge=0.0, le=3.0)
+    overlay_opacity: float = Field(default=0.35, ge=0.0, le=1.0)
     watermark_text: str = "@plusemon"
     watermark_position: Literal["top_left", "top_right", "bottom_left", "bottom_right"] = (
         "bottom_right"
@@ -366,6 +377,13 @@ def _apply_settings(cfg: AppConfig, s: Settings) -> None:
         # toggle so reopening old runs keeps their original look.
         cfg.video.bg_effect = "classic_ken_burns" if cfg.video.enable_ken_burns else "off"
         cfg.video.bg_effect_intensity = 1.0
+    cfg.video.overlay_opacity = float(s.overlay_opacity)
+    cfg.video.overlay_source = s.overlay_source if "overlay_source" in fields else "asset"
+    cfg.video.overlay_count = int(s.overlay_count)
+    cfg.video.overlay_speed = float(s.overlay_speed)
+    cfg.video.overlay_direction = s.overlay_direction
+    cfg.video.overlay_size = float(s.overlay_size)
+    cfg.video.overlay_twinkle = float(s.overlay_twinkle)
     if s.watermark_position in WATERMARK_POSITIONS:
         cfg.watermark.position = s.watermark_position
     cfg.watermark.text = (s.watermark_text or "").strip()
@@ -587,6 +605,17 @@ def _default_settings(cfg: AppConfig) -> Settings:
         bgm_fade_out_sec=cfg.audio.bgm_fade_out_sec,
         bg_effect=cfg.video.bg_effect,
         bg_effect_intensity=cfg.video.bg_effect_intensity,
+        overlay_source=(
+            cfg.video.overlay_source
+            if cfg.video.overlay_source in {"none", "asset", "generated"}
+            else "asset"
+        ),
+        overlay_count=cfg.video.overlay_count,
+        overlay_speed=cfg.video.overlay_speed,
+        overlay_direction=cfg.video.overlay_direction,
+        overlay_size=cfg.video.overlay_size,
+        overlay_twinkle=cfg.video.overlay_twinkle,
+        overlay_opacity=cfg.video.overlay_opacity,
         watermark_text=cfg.watermark.text,
         watermark_position=(
             cfg.watermark.position
@@ -1130,7 +1159,19 @@ def api_render(payload: RenderRequest) -> dict[str, Any]:
     assets = payload.assets or {}
     bg_image = _resolve_asset(cfg, "background", assets.get("background"))
     bg_audio = _resolve_asset(cfg, "music", assets.get("music"))
-    overlay_video = _resolve_asset(cfg, "overlay", assets.get("overlay"))
+    if cfg.video.overlay_source == "generated":
+        overlay_video, _ = get_generated_overlay(
+            cfg.temp_dir / "generated_overlays",
+            count=cfg.video.overlay_count,
+            speed=cfg.video.overlay_speed,
+            direction=cfg.video.overlay_direction,
+            size=cfg.video.overlay_size,
+            twinkle=cfg.video.overlay_twinkle,
+        )
+    elif cfg.video.overlay_source == "none":
+        overlay_video = None
+    else:
+        overlay_video = _resolve_asset(cfg, "overlay", assets.get("overlay"))
 
     show_secondary = payload.show_secondary and any(seg.get("urdu") for seg in segments)
     ass_path = run_dir / "subtitles.ass"

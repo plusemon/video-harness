@@ -145,6 +145,14 @@ class VideoConfig:
     bg_effect_intensity: float = 1.0
     vignette_angle: str = "PI/4"
     overlay_opacity: float = 0.35
+    # Particle overlay source: "asset" (uploaded file), "generated" (procedural
+    # clip from the params below), or "none".
+    overlay_source: str = "asset"
+    overlay_count: int = 110
+    overlay_speed: float = 1.0
+    overlay_direction: str = "up"
+    overlay_size: float = 1.0
+    overlay_twinkle: float = 1.0
 
 
 @dataclass

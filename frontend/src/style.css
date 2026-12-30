@@ -1978,33 +1978,28 @@
   }
 }
 
-.overlay-particle {
-  opacity: 0;
-  background: var(--preview-particle);
-  box-shadow: 0 0 6px 1px rgba(255, 224, 170, 0.55);
-  animation-name: drift;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
+.preview-overlay-video {
+  mix-blend-mode: screen;
+  filter: saturate(1.05);
 }
 
-@keyframes drift {
+@keyframes overlayDrift {
   0% {
-    opacity: 0;
-    transform: translate3d(0, 12%, 0) scale(0.7);
-  }
-  25% {
-    opacity: 0.75;
-  }
-  50% {
-    transform: translate3d(18%, -22%, 0) scale(1.05);
-  }
-  75% {
-    opacity: 0.5;
+    background-position: 0 0, 20% 10%, 70% 60%;
   }
   100% {
-    opacity: 0;
-    transform: translate3d(-12%, -48%, 0) scale(0.8);
+    background-position: 0 -120px, 24% -90px, 66% -140px;
   }
+}
+
+/* Fallback hint when an overlay is selected but its video URL resolved empty */
+.preview-overlay-fallback {
+  background-image:
+    radial-gradient(2px 2px at 18% 22%, var(--preview-particle), transparent 60%),
+    radial-gradient(2.5px 2.5px at 64% 48%, var(--preview-particle), transparent 60%),
+    radial-gradient(3px 3px at 36% 76%, var(--preview-particle), transparent 60%);
+  background-size: 100% 160px, 100% 180px, 100% 200px;
+  animation: overlayDrift 6s linear infinite;
 }
 
 /* Legacy classes used by inputs inside controls */

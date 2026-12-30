@@ -23,15 +23,6 @@ import {
 } from '../captions.js'
 import { backgroundTransform } from '../backgroundEffects.js'
 
-// Deterministic floating particles for the live overlay hint
-const particles = Array.from({ length: 18 }, (_, i) => ({
-  left: `${(i * 37 + 11) % 96}%`,
-  top: `${(i * 53 + 7) % 94}%`,
-  size: `${2 + ((i * 7) % 4)}px`,
-  delay: `${(i % 9) * 0.7}s`,
-  duration: `${7 + (i % 6)}s`,
-}))
-
 const watermarkPositions = {
   top_left: { top: '3.2%', left: '4.4%' },
   top_right: { top: '3.2%', right: '4.4%' },
@@ -63,8 +54,176 @@ function pickLineAt(lines, t) {
   return previous
 }
 
+const OVERLAY_DIRECTIONS = {
+  up: [0, -1],
+  down: [0, 1],
+  left: [-1, 0],
+  right: [1, 0],
+  diagonal_up: [1, -1],
+  diagonal_down: [1, 1],
+}
+
+const OV_W = 360
+const OV_H = 640
+const OV_DUR = 6
+const OV_COLORS = [
+  [255, 226, 170],
+  [255, 238, 205],
+  [255, 210, 140],
+  [255, 248, 230],
+]
+
+function mulberry32(seed) {
+  let a = seed >>> 0
+  return function rng() {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function buildOverlayParticles(params) {
+  const count = Math.max(1, Math.min(300, Math.round(Number(params?.count) || 110)))
+  const speed = Math.max(0.25, Math.min(3, Number(params?.speed) || 1))
+  const size = Math.max(0.5, Math.min(2.5, Number(params?.size) || 1))
+  const twinkleParam =
+    params?.twinkle === undefined ? 1 : Math.max(0, Math.min(3, Number(params.twinkle) || 0))
+  const [dirX, dirY] = OVERLAY_DIRECTIONS[params?.direction] || OVERLAY_DIRECTIONS.up
+  const rng = mulberry32(7)
+  const baseScreens = Math.max(1, Math.round(speed * 2))
+  const scale = (OV_W / 1080) * size
+  const bigCount = count >= 4 ? Math.max(1, Math.round(count * 0.1)) : 0
+  const smallCount = count - bigCount
+  const list = []
+  for (let i = 0; i < count; i++) {
+    const big = i >= smallCount
+    const r = big
+      ? (14 + rng() * 20) * scale
+      : (2.5 + rng() * 6) * scale
+    const a = big ? 0.12 + rng() * 0.18 : 0.3 + rng() * 0.6
+    const screens = Math.max(1, Math.round(baseScreens * (0.7 + rng() * 0.7)))
+    const vx = dirX * OV_W * screens
+    const vy = dirY * OV_H * screens
+    const horizontal = dirY === 0
+    const sway = (horizontal ? 0.01 + rng() * 0.025 : 0.01 + rng() * 0.025) * (horizontal ? OV_H : OV_W)
+    const twinkleActive = twinkleParam > 0.001
+    const twCycles = twinkleActive
+      ? Math.max(1, Math.round((1 + Math.floor(rng() * 3)) * twinkleParam))
+      : 0
+    const color = OV_COLORS[i % OV_COLORS.length]
+    list.push({
+      x: rng() * OV_W,
+      y: rng() * OV_H,
+      vx,
+      vy,
+      sway,
+      horizontal,
+      swayCycles: 1 + Math.floor(rng() * 2),
+      swayPhase: rng() * Math.PI * 2,
+      r,
+      a,
+      twCycles,
+      twAmp: Math.min(1, twinkleParam),
+      twPhase: rng() * Math.PI * 2,
+      color,
+    })
+  }
+  return list
+}
+
+function makeParticleSprite(r, color) {
+  const canvas = document.createElement('canvas')
+  const half = Math.max(4, Math.ceil(r * 2.2) + 2)
+  const dim = half * 2
+  canvas.width = dim
+  canvas.height = dim
+  const ctx = canvas.getContext('2d')
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half)
+  const rgb = color.join(',')
+  grad.addColorStop(0, `rgba(${rgb},1)`)
+  grad.addColorStop(0.3, `rgba(${rgb},0.55)`)
+  grad.addColorStop(0.65, `rgba(${rgb},0.12)`)
+  grad.addColorStop(1, `rgba(${rgb},0)`)
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, dim, dim)
+  return canvas
+}
+
+function GeneratedParticles({ params, opacity = 0.35 }) {
+  const canvasRef = useRef(null)
+  const paramsKey = `${params?.count}|${params?.speed}|${params?.direction}|${params?.size}|${params?.twinkle}`
+  const particles = useMemo(
+    () => buildOverlayParticles(params),
+    [paramsKey], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  const sprites = useMemo(
+    () => particles.map((p) => makeParticleSprite(p.r, p.color)),
+    [particles],
+  )
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    let raf = 0
+    const started = performance.now()
+    const draw = (now) => {
+      const t = (((now - started) / 1000) % OV_DUR) / OV_DUR
+      ctx.clearRect(0, 0, OV_W, OV_H)
+      ctx.globalCompositeOperation = 'lighter'
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i]
+        let cx = (p.x + p.vx * t) % OV_W
+        let cy = (p.y + p.vy * t) % OV_H
+        const sway =
+          p.sway * Math.sin(Math.PI * 2 * p.swayCycles * t + p.swayPhase)
+        if (p.horizontal) cy = (cy + sway) % OV_H
+        else cx = (cx + sway) % OV_W
+        if (cx < 0) cx += OV_W
+        if (cy < 0) cy += OV_H
+        let twinkle = 1
+        if (p.twCycles) {
+          twinkle =
+            1 -
+            p.twAmp *
+              0.45 *
+              (0.5 + 0.5 * Math.sin(Math.PI * 2 * p.twCycles * t + p.twPhase))
+        }
+        const alpha = p.a * twinkle
+        if (alpha <= 0.01) continue
+        const sprite = sprites[i]
+        ctx.globalAlpha = Math.min(1, alpha)
+        ctx.drawImage(
+          sprite,
+          cx - sprite.width / 2,
+          cy - sprite.height / 2,
+        )
+      }
+      raf = requestAnimationFrame(draw)
+    }
+    raf = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(raf)
+  }, [particles, sprites])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={OV_W}
+      height={OV_H}
+      className="preview-overlay-video pointer-events-none absolute inset-0 z-[4] h-full w-full object-cover"
+      style={{ opacity }}
+    ></canvas>
+  )
+}
+
 export default function PreviewCanvas({
   backgroundUrl = null,
+  overlayUrl = null,
+  overlaySource = 'asset',
+  overlayParams = null,
+  overlayOpacity = 0.35,
   overlayActive = false,
   backgroundEffect = 'slow_push',
   backgroundIntensity = 1.0,
@@ -523,25 +682,30 @@ export default function PreviewCanvas({
               <div className="preview-vignette pointer-events-none absolute inset-0"></div>
               <div className="preview-grain pointer-events-none absolute inset-0"></div>
 
-              {/* Overlay shimmer hint */}
-              {overlayActive && (
-                <div className="pointer-events-none absolute inset-0">
-                  {particles.map((p, i) => (
-                    <span
-                      key={i}
-                      className="overlay-particle absolute rounded-full"
-                      style={{
-                        left: p.left,
-                        top: p.top,
-                        width: p.size,
-                        height: p.size,
-                        animationDelay: p.delay,
-                        animationDuration: p.duration,
-                      }}
-                    ></span>
-                  ))}
-                </div>
-              )}
+              {/* Particle overlay: generated canvas or selected video, screen-blended like the render */}
+              {overlaySource === 'generated' ? (
+                <GeneratedParticles
+                  params={overlayParams}
+                  opacity={overlayOpacity}
+                />
+              ) : overlayUrl ? (
+                <video
+                  key={overlayUrl}
+                  src={overlayUrl}
+                  className="preview-overlay-video pointer-events-none absolute inset-0 z-[4] h-full w-full object-cover"
+                  style={{ opacity: overlayOpacity }}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  preload="auto"
+                ></video>
+              ) : overlayActive ? (
+                <div
+                  className="preview-overlay-fallback pointer-events-none absolute inset-0 z-[4]"
+                  style={{ opacity: overlayOpacity }}
+                ></div>
+              ) : null}
 
               {/* Watermark */}
               {watermarkText && watermarkText.trim() && (
