@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import sys
 import tempfile
@@ -16,8 +17,9 @@ if str(PROJECT_DIR) not in sys.path:
 
 from agent import ReelScript, VerseLine, _call_openai
 from config import font_line_height, get_config
+from effects import BACKGROUND_EFFECT_IDS, resolve_background_effect
 from main import main as cli_main
-from render import build_ffmpeg_command
+from render import background_effect_chain, build_ffmpeg_command
 from subtitle import build_ass_subtitles, format_ass_time
 
 
@@ -162,6 +164,80 @@ class TestPipeline(unittest.TestCase):
             out = Path(tmp) / "dry.mp4"
             code = cli_main(["একাকীত্ব ও রাত", "--output", str(out), "--dry-run"])
             self.assertEqual(code, 0)
+
+    def test_background_effect_presets_generate_distinct_motion(self) -> None:
+        cfg = copy.deepcopy(get_config())
+        cfg.video.bg_effect_intensity = 1.0
+        chains = {
+            effect: background_effect_chain(effect, cfg, 300)
+            for effect in BACKGROUND_EFFECT_IDS
+            if effect != "auto"
+        }
+        self.assertNotIn("zoompan", chains["off"])
+        self.assertIn("fps=", chains["off"])
+        for effect, chain in chains.items():
+            if effect == "off":
+                continue
+            self.assertIn("zoompan", chain, effect)
+            self.assertNotIn("rotate", chain, effect)
+        motion_chains = {v for k, v in chains.items() if k != "off"}
+        self.assertEqual(len(motion_chains), len(chains) - 1)
+        self.assertIn("cos(2*PI*on/180)", chains["breathing_zoom"])
+        self.assertIn("zoom+0.0008", chains["classic_ken_burns"])
+
+        stronger = copy.deepcopy(cfg)
+        stronger.video.bg_effect_intensity = 1.5
+        weak = background_effect_chain("pan_left", cfg, 300)
+        strong = background_effect_chain("pan_left", stronger, 300)
+        self.assertNotEqual(weak, strong)
+        self.assertIn("1.18", strong)
+
+        legacy_off = copy.deepcopy(cfg)
+        legacy_off.video.enable_ken_burns = False
+        legacy_off.video.bg_effect = "auto"
+        self.assertNotIn(
+            "zoompan", background_effect_chain("auto", legacy_off, 300)
+        )
+        # An explicit preset still wins even on a legacy config.
+        self.assertIn(
+            "zoompan",
+            background_effect_chain("slow_push", legacy_off, 300),
+        )
+
+    def test_auto_background_effect_is_deterministic(self) -> None:
+        self.assertEqual(
+            resolve_background_effect("auto", "melancholic, slow and reflective"),
+            "pan_left",
+        )
+        self.assertEqual(resolve_background_effect("auto", "calm and peaceful"), "slow_push")
+        self.assertEqual(resolve_background_effect("auto", "warm, hopeful ending"), "pull_back")
+        self.assertEqual(resolve_background_effect("auto", "intense, dramatic storm"), "classic_ken_burns")
+        self.assertEqual(resolve_background_effect("auto", "dreamy and mysterious"), "breathing_zoom")
+        self.assertEqual(resolve_background_effect("auto", "nostalgic memory"), "pan_right")
+        self.assertEqual(resolve_background_effect("auto", "epic and triumphant"), "diagonal_drift")
+        self.assertEqual(resolve_background_effect("auto", ""), "slow_push")
+        self.assertEqual(resolve_background_effect("auto", "unknown mood"), "slow_push")
+        # Explicit choices always win over the mood map.
+        self.assertEqual(resolve_background_effect("pan_right", "calm"), "pan_right")
+        self.assertEqual(resolve_background_effect("bogus", "calm"), "slow_push")
+
+    def test_ffmpeg_command_switches_preset_off(self) -> None:
+        cfg = copy.deepcopy(get_config())
+        cfg.video.bg_effect = "off"
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            joined = " ".join(
+                build_ffmpeg_command(
+                    bg_image=t / "bg.jpg",
+                    voiceover_audio=t / "vo.mp3",
+                    subtitle_ass=t / "subs.ass",
+                    output_path=t / "out.mp4",
+                    duration_sec=4.0,
+                    config=cfg,
+                )
+            )
+        self.assertNotIn("zoompan", joined)
+        self.assertIn("vignette", joined)
 
     def test_openai_compatible_base_url_from_env(self) -> None:
         with patch.dict(os.environ, {"OPENAI_BASE_URL": "https://example.com/v1"}):

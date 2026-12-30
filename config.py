@@ -140,6 +140,9 @@ class VideoConfig:
     enable_ken_burns: bool = True
     ken_burns_zoom_speed: float = 0.0008
     ken_burns_max_zoom: float = 1.12
+    # Background motion preset ("auto" resolves from the script mood).
+    bg_effect: str = "auto"
+    bg_effect_intensity: float = 1.0
     vignette_angle: str = "PI/4"
     overlay_opacity: float = 0.35
 

@@ -7,6 +7,11 @@ import subprocess
 from pathlib import Path
 
 from config import AppConfig
+from effects import (
+    CLASSIC_KEN_BURNS_EFFECT,
+    OFF_EFFECT,
+    resolve_background_effect,
+)
 
 
 def _escape_filter_path(path: Path) -> str:
@@ -37,6 +42,98 @@ def _watermark_position(config: AppConfig) -> tuple[str, str]:
         "bottom_right": (f"w-tw-{mx}", f"h-th-{my}"),
     }
     return positions.get(wm.position, positions["bottom_right"])
+
+
+def _fmt_num(value: float) -> str:
+    text = f"{value:.6f}".rstrip("0").rstrip(".")
+    return text if text not in ("", "-0") else "0"
+
+
+def background_effect_chain(
+    effect: str,
+    config: AppConfig,
+    total_frames: int,
+) -> str:
+    """Return the scale/crop + motion filter chain for the background layer.
+
+    Most presets pre-scale the source to 2x before ``zoompan`` so slow zooms
+    and pans do not visibly jitter at the 1080x1920 output size. Classic Ken
+    Burns keeps its original single-resolution pipeline for exact parity.
+    """
+    v = config.video
+    requested = (effect or v.bg_effect or "auto").strip().lower()
+    if not v.enable_ken_burns and requested == "auto":
+        # Legacy configs with the old Ken Burns toggle turned off stay static.
+        effect = OFF_EFFECT
+    else:
+        effect = resolve_background_effect(requested, "")
+    intensity = min(1.5, max(0.5, float(v.bg_effect_intensity or 1.0)))
+    w, h, fps = v.width, v.height, v.fps
+    frames = max(1, int(total_frames))
+    den = max(1, frames - 1)
+
+    if effect == OFF_EFFECT:
+        return (
+            f"scale={w}:{h}:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h},fps={fps}"
+        )
+
+    if effect == CLASSIC_KEN_BURNS_EFFECT:
+        max_zoom = 1.0 + (v.ken_burns_max_zoom - 1.0) * intensity
+        speed = v.ken_burns_zoom_speed * intensity
+        return (
+            f"scale={w}:{h}:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h},"
+            f"zoompan=z='min(zoom+{_fmt_num(speed)},{_fmt_num(max_zoom)})':"
+            f"d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"s={w}x{h}:fps={fps}"
+        )
+
+    # High-resolution input for smooth sub-pixel zoom/pan.
+    sw, sh = w * 2, h * 2
+    chain = (
+        f"scale={sw}:{sh}:force_original_aspect_ratio=increase,"
+        f"crop={sw}:{sh}"
+    )
+    center_x = "iw/2-(iw/zoom/2)"
+    center_y = "ih/2-(ih/zoom/2)"
+
+    if effect == "slow_push":
+        z = f"1+{_fmt_num(0.12 * intensity)}*on/{den}"
+        x, y = center_x, center_y
+    elif effect == "pull_back":
+        z1 = 1.0 + 0.12 * intensity
+        z = f"{_fmt_num(z1)}-{_fmt_num(0.12 * intensity)}*on/{den}"
+        x, y = center_x, center_y
+    elif effect == "pan_left":
+        z = _fmt_num(1.0 + 0.12 * intensity)
+        x = f"(iw-iw/zoom)*(1-on/{den})"
+        y = center_y
+    elif effect == "pan_right":
+        z = _fmt_num(1.0 + 0.12 * intensity)
+        x = f"(iw-iw/zoom)*on/{den}"
+        y = center_y
+    elif effect == "diagonal_drift":
+        z = _fmt_num(1.0 + 0.12 * intensity)
+        x = f"(iw-iw/zoom)*on/{den}"
+        y = f"(ih-ih/zoom)*on/{den}"
+    elif effect == "breathing_zoom":
+        period = max(1, int(round(fps * 6.0)))
+        amplitude = 0.05 * intensity
+        z = (
+            f"1.02+{_fmt_num(amplitude)}*"
+            f"(0.5-0.5*cos(2*PI*on/{period}))"
+        )
+        x, y = center_x, center_y
+    else:
+        # Defensive fallback for an unknown preset id.
+        z = f"1+{_fmt_num(0.12 * intensity)}*on/{den}"
+        x, y = center_x, center_y
+
+    return (
+        f"{chain},zoompan=z='{z}':x='{x}':y='{y}':"
+        f"d={frames}:s={w}x{h}:fps={fps}"
+    )
 
 
 def build_ffmpeg_command(
@@ -99,20 +196,8 @@ def build_ffmpeg_command(
     # --- Build filter_complex ---
     filters: list[str] = []
 
-    # Layer 1: Background scale/crop + optional Ken Burns + dark vignette
-    bg_chain = (
-        f"[{bg_idx}:v]scale={v.width}:{v.height}:force_original_aspect_ratio=increase,"
-        f"crop={v.width}:{v.height}"
-    )
-    if v.enable_ken_burns:
-        bg_chain += (
-            f",zoompan=z='min(zoom+{v.ken_burns_zoom_speed},{v.ken_burns_max_zoom})':"
-            f"d={total_frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-            f"s={v.width}x{v.height}:fps={v.fps}"
-        )
-    else:
-        bg_chain += f",fps={v.fps}"
-
+    # Layer 1: Background scale/crop + cinematic motion + dark vignette
+    bg_chain = background_effect_chain(v.bg_effect, config, total_frames)
     bg_chain += f",vignette=angle={v.vignette_angle},format=rgba[bg]"
     filters.append(bg_chain)
 

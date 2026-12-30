@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 if str(PROJECT_DIR) not in sys.path:
@@ -52,6 +53,31 @@ class TestServerHelpers(unittest.TestCase):
         self.assertEqual(cfg.subtitle.secondary_font, "Amiri")
         self.assertEqual(cfg.subtitle.fade_in_ms, 450)
         self.assertEqual(cfg.subtitle.fade_out_ms, 450)
+
+    def test_background_effect_settings_and_legacy_fallback(self) -> None:
+        cfg = AppConfig()
+        _apply_settings(
+            cfg,
+            Settings(bg_effect="breathing_zoom", bg_effect_intensity=1.25),
+        )
+        self.assertEqual(cfg.video.bg_effect, "breathing_zoom")
+        self.assertAlmostEqual(cfg.video.bg_effect_intensity, 1.25)
+
+        # Legacy settings without a bg_effect field keep the old Ken Burns look.
+        legacy = AppConfig()
+        _apply_settings(legacy, Settings(voice_volume=1.0))
+        self.assertEqual(legacy.video.bg_effect, "classic_ken_burns")
+        self.assertAlmostEqual(legacy.video.bg_effect_intensity, 1.0)
+
+        legacy_off = AppConfig()
+        legacy_off.video.enable_ken_burns = False
+        _apply_settings(legacy_off, Settings(voice_volume=1.0))
+        self.assertEqual(legacy_off.video.bg_effect, "off")
+
+        with self.assertRaises(ValidationError):
+            Settings(bg_effect="not-a-preset")
+        with self.assertRaises(ValidationError):
+            Settings(bg_effect_intensity=2.0)
 
     def test_caption_settings_map_separately(self) -> None:
         cfg = AppConfig()

@@ -18,6 +18,7 @@ from audio import (
     synthesize_voiceover,
 )
 from config import AppConfig, get_config
+from effects import BACKGROUND_EFFECT_IDS, resolve_background_effect
 from render import build_ffmpeg_command, render_video
 from subtitle import build_ass_subtitles
 
@@ -92,6 +93,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--bg-image", type=Path, help="Optional background image path.")
     parser.add_argument("--bg-audio", type=Path, help="Optional ambient BGM audio path.")
     parser.add_argument("--overlay", type=Path, help="Optional dust/particle overlay video path.")
+    parser.add_argument(
+        "--bg-effect",
+        choices=BACKGROUND_EFFECT_IDS,
+        default="auto",
+        help="Background cinematic motion preset (default: auto, follows script mood).",
+    )
+    parser.add_argument(
+        "--bg-intensity",
+        type=float,
+        default=1.0,
+        help="Background motion intensity, 0.5 to 1.5 (default: 1.0).",
+    )
     parser.add_argument("--brand", type=str, help="Watermark brand name text.")
     parser.add_argument(
         "--provider",
@@ -184,6 +197,13 @@ def run_pipeline(args: argparse.Namespace, config: AppConfig | None = None) -> i
             model=args.model,
             secondary_lang=args.secondary_lang,
         )
+
+    cfg.video.bg_effect = resolve_background_effect(
+        getattr(args, "bg_effect", "auto"), getattr(script, "mood", "")
+    )
+    cfg.video.bg_effect_intensity = min(
+        1.5, max(0.5, float(getattr(args, "bg_intensity", 1.0)))
+    )
 
     script_json_path.write_text(
         json.dumps(script.model_dump(), ensure_ascii=False, indent=2),

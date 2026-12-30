@@ -21,6 +21,7 @@ import {
   fontLineHeight,
   stripSpeechTags,
 } from '../captions.js'
+import { backgroundTransform } from '../backgroundEffects.js'
 
 // Deterministic floating particles for the live overlay hint
 const particles = Array.from({ length: 18 }, (_, i) => ({
@@ -65,6 +66,8 @@ function pickLineAt(lines, t) {
 export default function PreviewCanvas({
   backgroundUrl = null,
   overlayActive = false,
+  backgroundEffect = 'slow_push',
+  backgroundIntensity = 1.0,
   watermarkText = '',
   watermarkPosition = 'bottom_right',
   settings = {},
@@ -103,6 +106,7 @@ export default function PreviewCanvas({
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [mediaDuration, setMediaDuration] = useState(0)
+  const [demoTime, setDemoTime] = useState(0)
 
   function measure() {
     const el = stageEl.current
@@ -342,6 +346,34 @@ export default function PreviewCanvas({
     }
   }, [musicUrl])
 
+  // Before voiceover exists, run a short looping demo clock so the selected
+  // background motion is visible while the user is still setting up assets.
+  const backgroundEffectActive =
+    viewMode === 'preview' &&
+    !!backgroundUrl &&
+    !!backgroundEffect &&
+    backgroundEffect !== 'off'
+  const showMotionDemo = !audioUrl && backgroundEffectActive
+
+  useEffect(() => {
+    if (!showMotionDemo) {
+      setDemoTime(0)
+      return undefined
+    }
+    let raf = 0
+    let lastPaint = 0
+    const started = performance.now()
+    const loop = (now) => {
+      if (now - lastPaint >= 33) {
+        setDemoTime(((now - started) / 1000) % 12)
+        lastPaint = now
+      }
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [showMotionDemo])
+
   useEffect(() => {
     applyMusicVolume(currentTime)
   }, [bgmVolume, bgmFadeOutSec])
@@ -379,6 +411,21 @@ export default function PreviewCanvas({
   const progressPct = duration
     ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
     : 0
+
+  const effectTime = audioUrl ? currentTime : demoTime
+  const effectDuration = audioUrl ? Math.max(duration || 12, 1) : 12
+  const backgroundStyle = backgroundEffectActive
+    ? {
+        transform: backgroundTransform(
+          backgroundEffect,
+          backgroundIntensity,
+          effectTime,
+          effectDuration,
+        ),
+        transformOrigin: 'center center',
+        willChange: 'transform',
+      }
+    : undefined
 
   return (
     <section className="preview-pane">
@@ -465,7 +512,8 @@ export default function PreviewCanvas({
                 <img
                   src={backgroundUrl}
                   alt="Background preview"
-                  className="animate-kenburns absolute inset-0 h-full w-full object-cover"
+                  className="preview-background absolute inset-0 h-full w-full object-cover"
+                  style={backgroundStyle}
                 />
               ) : (
                 <div className="preview-fallback-bg absolute inset-0"></div>

@@ -19,6 +19,10 @@ import {
   Play,
 } from 'lucide-react'
 import {
+  FALLBACK_BACKGROUND_EFFECTS,
+  effectLabel,
+} from '../backgroundEffects.js'
+import {
   CANVAS_H,
   CANVAS_W,
   CAPTION_DEFAULTS,
@@ -151,6 +155,9 @@ export default function SidebarControls({
   busy = null,
   uploading = null,
   health = null,
+  effectCatalog = FALLBACK_BACKGROUND_EFFECTS,
+  resolvedBackgroundEffect = 'slow_push',
+  scriptMood = '',
   openSection = 'concept',
   onOpenSectionChange,
   onTopicChange,
@@ -224,9 +231,18 @@ export default function SidebarControls({
   const captionsSummary = `Bangla${
     settings.urdu_show !== false ? ' + Urdu' : ''
   } · ${settings.bengali_font}`
+  const bgEffectCatalog = effectCatalog?.length
+    ? effectCatalog
+    : FALLBACK_BACKGROUND_EFFECTS
+  const selectedBgEffect = bgEffectCatalog.find(
+    (item) => item.id === (settings.bg_effect || 'auto'),
+  )
+  const bgEffectIntensity = Number(settings.bg_effect_intensity) || 1
   const backgroundSummary = `${
     selected.background ? 'Image' : 'Gradient'
-  }${selected.music ? ' + music' : ''}`
+  }${selected.background && settings.bg_effect !== 'off' ? ' + motion' : ''}${
+    selected.music ? ' + music' : ''
+  }`
   const watermarkSummary = settings.watermark_text?.trim()
     ? settings.watermark_text
     : 'No watermark'
@@ -1156,6 +1172,81 @@ export default function SidebarControls({
               No background images yet. Upload a JPG, PNG or WebP (9:16 works best).
             </p>
           )}
+
+          <div className="h-px bg-line-soft"></div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="section-title">
+                <Wand2 className="h-3.5 w-3.5" />
+                <span>Background Motion</span>
+              </div>
+              {selected.background && settings.bg_effect !== 'off' && (
+                <span className="font-mono text-[11px] text-accent-text">
+                  {bgEffectIntensity.toFixed(2)}×
+                </span>
+              )}
+            </div>
+
+            {selected.background ? (
+              <>
+                <div className="field !mb-0">
+                  <label className="field-label" htmlFor="bgEffect">
+                    Motion preset
+                  </label>
+                  <Select
+                    id="bgEffect"
+                    value={settings.bg_effect || 'auto'}
+                    onChange={(e) => onSettingsChange('bg_effect', e.target.value)}
+                  >
+                    {bgEffectCatalog.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <p className="hint !mt-1.5">
+                  {selectedBgEffect?.description || 'Choose how the background camera moves.'}
+                </p>
+
+                {settings.bg_effect === 'auto' && (
+                  <p className="hint !mt-1.5">
+                    Auto → <strong>{effectLabel(resolvedBackgroundEffect, bgEffectCatalog)}</strong>
+                    {scriptMood ? ` · mood: ${scriptMood}` : ' · default (no script mood yet)'}
+                  </p>
+                )}
+
+                {settings.bg_effect !== 'off' && (
+                  <div className="field !mb-0">
+                    <div className="flex items-center justify-between">
+                      <label className="field-label !mb-0" htmlFor="bgEffectIntensity">
+                        Motion intensity
+                      </label>
+                    </div>
+                    <input
+                      id="bgEffectIntensity"
+                      value={bgEffectIntensity}
+                      onChange={(e) =>
+                        onSettingsChange('bg_effect_intensity', Number(e.target.value))
+                      }
+                      type="range"
+                      min="0.5"
+                      max="1.5"
+                      step="0.05"
+                      className="range"
+                      style={fillPct(bgEffectIntensity, 0.5, 1.5)}
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="hint">
+                Pick a background image to enable cinematic motion.
+              </p>
+            )}
+          </div>
 
           <div className="h-px bg-line-soft"></div>
 

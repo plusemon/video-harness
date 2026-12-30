@@ -90,6 +90,20 @@ midnight Pacific. The studio shows today's count for each model and never
 switches models automatically on a 429. Identical scripts are served from
 `output/.cache/tts/` and cost no quota.
 
+### Background motion
+
+Background images use one cinematic motion preset for the whole video. Pick
+**Auto (follows mood)** to resolve deterministically from the script's `mood`
+(calm → Slow Push-In, sad → Pan Left, hopeful → Pull-Back Reveal, intense →
+Classic Ken Burns, dreamy → Breathing Zoom, nostalgic → Pan Right, epic →
+Diagonal Drift), or override it with Off, Classic Ken Burns, Slow Push-In,
+Pull-Back Reveal, Pan Left, Pan Right, Diagonal Drift or Breathing Zoom.
+**Motion intensity** scales zoom/pan distance between 0.5× and 1.5×. The live
+preview approximates the FFmpeg camera move in sync with the voiceover
+scrubber; the rendered MP4 is authoritative. New renders default to Auto,
+while saved runs from before presets existed keep their original Ken Burns
+look. CLI: `--bg-effect <preset|auto|off> --bg-intensity 1.0`.
+
 ### Line timing
 
 `auto` alignment uses Edge sentence boundaries when available, then FFmpeg

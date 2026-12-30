@@ -59,6 +59,13 @@ from config import (
     get_config,
     hex_to_ass_color,
 )
+from effects import (
+    BACKGROUND_EFFECT_IDS,
+    effect_catalog_public,
+    effect_label,
+    mood_rules_public,
+    resolve_background_effect,
+)
 from render import render_video
 from subtitle import build_ass_subtitles
 
@@ -131,6 +138,19 @@ class Settings(BaseModel):
     voice_volume: float = Field(default=1.0, ge=0.0, le=3.0)
     bgm_volume: float = Field(default=0.15, ge=0.0, le=2.0)
     bgm_fade_out_sec: float = Field(default=2.0, ge=0.0, le=30.0)
+    # Background cinematic motion preset ("auto" resolves from the script mood).
+    bg_effect: Literal[
+        "auto",
+        "off",
+        "classic_ken_burns",
+        "slow_push",
+        "pull_back",
+        "pan_left",
+        "pan_right",
+        "diagonal_drift",
+        "breathing_zoom",
+    ] = "auto"
+    bg_effect_intensity: float = Field(default=1.0, ge=0.5, le=1.5)
     watermark_text: str = "@plusemon"
     watermark_position: Literal["top_left", "top_right", "bottom_left", "bottom_right"] = (
         "bottom_right"
@@ -205,6 +225,7 @@ class RenderRequest(BaseModel):
     run_id: str
     topic: str = ""
     title: str = ""
+    mood: str = ""
     lines: list[LineInput] = Field(default_factory=list)
     segments: list[dict[str, Any]] = Field(default_factory=list)
     settings: Settings = Field(default_factory=Settings)
@@ -328,6 +349,18 @@ def _apply_settings(cfg: AppConfig, s: Settings) -> None:
     cfg.audio.voice_volume = float(s.voice_volume)
     cfg.audio.bgm_volume = float(s.bgm_volume)
     cfg.audio.bgm_fade_out_sec = float(s.bgm_fade_out_sec)
+    if "bg_effect" in fields:
+        cfg.video.bg_effect = (
+            s.bg_effect if s.bg_effect in BACKGROUND_EFFECT_IDS else "auto"
+        )
+        cfg.video.bg_effect_intensity = min(
+            1.5, max(0.5, float(s.bg_effect_intensity))
+        )
+    else:
+        # Legacy payloads predate background presets; map the old Ken Burns
+        # toggle so reopening old runs keeps their original look.
+        cfg.video.bg_effect = "classic_ken_burns" if cfg.video.enable_ken_burns else "off"
+        cfg.video.bg_effect_intensity = 1.0
     if s.watermark_position in WATERMARK_POSITIONS:
         cfg.watermark.position = s.watermark_position
     cfg.watermark.text = (s.watermark_text or "").strip()
@@ -541,6 +574,8 @@ def _default_settings(cfg: AppConfig) -> Settings:
         voice_volume=cfg.audio.voice_volume,
         bgm_volume=cfg.audio.bgm_volume,
         bgm_fade_out_sec=cfg.audio.bgm_fade_out_sec,
+        bg_effect=cfg.video.bg_effect,
+        bg_effect_intensity=cfg.video.bg_effect_intensity,
         watermark_text=cfg.watermark.text,
         watermark_position=(
             cfg.watermark.position
@@ -675,6 +710,8 @@ def health() -> dict[str, Any]:
         "gemini_tts_voice": cfg.audio.gemini_tts_voice,
         "quota": quota_snapshot(cfg),
         "defaults": defaults.model_dump(),
+        "background_effects": effect_catalog_public(),
+        "background_effect_moods": mood_rules_public(),
     }
 
 
@@ -1049,6 +1086,13 @@ def api_render(payload: RenderRequest) -> dict[str, Any]:
         )
 
     _apply_settings(cfg, payload.settings)
+    requested_effect = cfg.video.bg_effect
+    mood = payload.mood.strip() or str((meta.get("script") or {}).get("mood") or "")
+    resolved_effect = resolve_background_effect(requested_effect, mood)
+    effect_intensity = cfg.video.bg_effect_intensity
+    # The renderer consumes the concrete preset; run.json keeps both values so
+    # the Studio can restore "Auto" without losing what it resolved to.
+    cfg.video.bg_effect = resolved_effect
     lines = payload.lines or []
     if lines:
         _verse_lines(lines)
@@ -1113,6 +1157,13 @@ def api_render(payload: RenderRequest) -> dict[str, Any]:
             ],
             "segments": segments,
             "settings": payload.settings.model_dump(),
+            "background_effect": {
+                "requested": requested_effect,
+                "resolved": resolved_effect,
+                "intensity": round(effect_intensity, 3),
+                "mood": mood,
+                "label": effect_label(resolved_effect),
+            },
             "assets": {
                 "background": Path(bg_image).name if bg_image else None,
                 "music": Path(bg_audio).name if bg_audio else None,
@@ -1125,7 +1176,13 @@ def api_render(payload: RenderRequest) -> dict[str, Any]:
     )
     _save_run_meta(run_dir, meta)
     public = _run_public(run_id, meta, run_dir)
-    return {"run_id": run_id, "video_url": public["video_url"], "duration": round(duration, 3), "run": public}
+    return {
+        "run_id": run_id,
+        "video_url": public["video_url"],
+        "duration": round(duration, 3),
+        "background_effect": meta["background_effect"],
+        "run": public,
+    }
 
 
 @app.get("/api/runs")

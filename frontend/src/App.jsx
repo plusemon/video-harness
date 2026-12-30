@@ -28,6 +28,11 @@ import SidebarControls from './components/SidebarControls.jsx'
 import PreviewCanvas from './components/PreviewCanvas.jsx'
 import ScriptEditor from './components/ScriptEditor.jsx'
 import { CAPTION_DEFAULTS } from './captions.js'
+import {
+  FALLBACK_BACKGROUND_EFFECTS,
+  FALLBACK_MOOD_RULES,
+  resolveBackgroundEffect,
+} from './backgroundEffects.js'
 import { validateAudioLines } from './speechTags.js'
 
 // ---------------------------------------------------------------------------
@@ -135,6 +140,8 @@ const initialSettings = {
   voice_volume: 1.0,
   bgm_volume: 0.15,
   bgm_fade_out_sec: 2.0,
+  bg_effect: 'auto',
+  bg_effect_intensity: 1.0,
   watermark_text: '@plusemon',
   watermark_position: 'bottom_right',
   ...Object.fromEntries(
@@ -149,6 +156,11 @@ function normalizeSettings(saved) {
   const next = { ...initialSettings }
   for (const key of Object.keys(initialSettings)) {
     if (source[key] !== undefined && source[key] !== null) next[key] = source[key]
+  }
+  // Runs saved before background presets existed always used Ken Burns.
+  if (source.bg_effect === undefined && Object.keys(source).length) {
+    next.bg_effect = 'classic_ken_burns'
+    next.bg_effect_intensity = 1.0
   }
   // Migrate legacy flat caption settings from older run.json files.
   if (source.urdu_font === undefined && source.secondary_font) {
@@ -182,6 +194,7 @@ export default function App() {
 
   const [topic, setTopic] = useState('')
   const [scriptTitle, setScriptTitle] = useState('')
+  const [scriptMood, setScriptMood] = useState('')
   const [scriptOptions, setScriptOptions] = useState({
     tone: 'auto',
     lineCount: 'auto',
@@ -283,6 +296,18 @@ export default function App() {
   )
   const musicUrl = useMemo(() => assetUrl('music', selected.music), [selected.music])
   const overlayActive = !!selected.overlay
+
+  const effectCatalog = health?.background_effects?.length
+    ? health.background_effects
+    : FALLBACK_BACKGROUND_EFFECTS
+  const effectMoodRules = health?.background_effect_moods?.length
+    ? health.background_effect_moods
+    : FALLBACK_MOOD_RULES
+  const resolvedBackgroundEffect = resolveBackgroundEffect(
+    settings.bg_effect,
+    scriptMood,
+    effectMoodRules,
+  )
 
   const stageLabel = useMemo(() => {
     if (busy === 'script') return 'Generating script…'
@@ -391,6 +416,7 @@ export default function App() {
       const warnings = Array.isArray(data.warnings) ? data.warnings : []
       setRunId(data.run_id)
       setScriptTitle(title)
+      setScriptMood(data.script?.mood || '')
       setLines(nextLines)
       setActiveIndex(0)
       setScriptWarnings(warnings)
@@ -455,6 +481,7 @@ export default function App() {
         run_id: runId || undefined,
         topic: topic.trim(),
         title: scriptTitle || topic.trim(),
+        mood: scriptMood,
         lines: payloadLines,
         settings: { ...settings },
         align: 'auto',
@@ -526,6 +553,7 @@ export default function App() {
         run_id: runId,
         topic: topic.trim(),
         title: scriptTitle || topic.trim(),
+        mood: scriptMood,
         lines: payloadLines,
         segments,
         settings: { ...settings },
@@ -539,8 +567,9 @@ export default function App() {
       setVideoUrl(data.video_url ? `${data.video_url}&t=${Date.now()}` : null)
       setRenderStale(false)
       if (data.duration) setAudioDuration(data.duration)
+      const motion = data.background_effect?.label || data.background_effect?.resolved
       pushLog(
-        `Render complete — ${Number(data.duration || 0).toFixed(1)}s MP4 is ready. Download it from the preview panel.`,
+        `Render complete — ${Number(data.duration || 0).toFixed(1)}s MP4 is ready${motion ? ` · background: ${motion}` : ''}. Download it from the preview panel.`,
         'success',
       )
       await loadRuns()
@@ -620,6 +649,7 @@ export default function App() {
       setActiveIndex(0)
 
       setSettings(reconcileFonts(normalizeSettings(r.settings), fonts))
+      setScriptMood(r.script?.mood || r.mood || '')
       setSelected({
         background: r.assets?.background || null,
         music: r.assets?.music || null,
@@ -1029,6 +1059,9 @@ export default function App() {
           busy={busy}
           uploading={uploading}
           health={health}
+          effectCatalog={effectCatalog}
+          resolvedBackgroundEffect={resolvedBackgroundEffect}
+          scriptMood={scriptMood}
           openSection={openSection}
           onOpenSectionChange={setOpenSection}
           onTopicChange={setTopic}
@@ -1057,6 +1090,8 @@ export default function App() {
           onActiveIndexChange={setActiveIndex}
           backgroundUrl={backgroundUrl}
           overlayActive={overlayActive}
+          backgroundEffect={resolvedBackgroundEffect}
+          backgroundIntensity={settings.bg_effect_intensity}
           watermarkText={settings.watermark_text}
           watermarkPosition={settings.watermark_position}
           settings={settings}
