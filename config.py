@@ -55,6 +55,36 @@ FONT_CATALOG: dict[str, list[dict[str, str]]] = {
             "regular": "NotoSansBengali-Regular.ttf",
             "bold": "NotoSansBengali-Bold.ttf",
         },
+        {
+            "name": "Hind Siliguri",
+            "label": "Hind Siliguri (Modern)",
+            "regular": "HindSiliguri-Regular.ttf",
+            "bold": "HindSiliguri-Bold.ttf",
+        },
+        {
+            "name": "Galada",
+            "label": "Galada (Calligraphy)",
+            "regular": "Galada-Regular.ttf",
+            "bold": "Galada-Regular.ttf",
+        },
+        {
+            "name": "Tiro Bangla",
+            "label": "Tiro Bangla (Elegant Serif)",
+            "regular": "TiroBangla-Regular.ttf",
+            "bold": "TiroBangla-Regular.ttf",
+        },
+        {
+            "name": "Atma",
+            "label": "Atma (Playful Display)",
+            "regular": "Atma-Regular.ttf",
+            "bold": "Atma-Bold.ttf",
+        },
+        {
+            "name": "Mina",
+            "label": "Mina (Stylish)",
+            "regular": "Mina-Regular.ttf",
+            "bold": "Mina-Bold.ttf",
+        },
     ],
     "urdu": [
         {
