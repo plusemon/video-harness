@@ -249,6 +249,18 @@ class RenderRequest(BaseModel):
     show_secondary: bool = True
 
 
+class RunStateUpdateRequest(BaseModel):
+    """Partial project-state update sent by the studio autosave."""
+
+    topic: str | None = None
+    title: str | None = None
+    mood: str | None = None
+    lines: list[LineInput] | None = None
+    settings: Settings | None = None
+    assets: dict[str, str | None] | None = None
+    script_options: dict[str, Any] | None = None
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -1292,6 +1304,78 @@ def api_get_run(run_id: str) -> dict[str, Any]:
     script = _read_json(run_dir / "script.json")
     public["script"] = script if isinstance(script, dict) else None
     return {"run": public}
+
+
+@app.patch("/api/runs/{run_id}")
+def api_update_run(run_id: str, payload: RunStateUpdateRequest) -> dict[str, Any]:
+    """Persist editable project state without requiring a render."""
+    cfg = get_config()
+    run_dir = _run_dir(cfg, run_id)
+    if not run_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Run not found.")
+    meta = _load_run_meta(run_dir)
+    if not meta:
+        raise HTTPException(status_code=404, detail="Run metadata not found.")
+
+    data = payload.model_dump(exclude_unset=True)
+    if "topic" in data:
+        meta["topic"] = (payload.topic or "").strip() or meta.get("topic") or ""
+    if "title" in data:
+        meta["title"] = (payload.title or "").strip() or meta.get("title") or ""
+    if "mood" in data:
+        meta["mood"] = (payload.mood or "").strip()
+        if isinstance(meta.get("script"), dict):
+            meta["script"]["mood"] = meta["mood"]
+    if "lines" in data and payload.lines is not None:
+        # Keep incomplete lines: autosave must work while the user is editing.
+        meta["lines"] = _lines_payload(payload.lines)
+    if "settings" in data and payload.settings is not None:
+        meta["settings"] = payload.settings.model_dump()
+    if "assets" in data and payload.assets is not None:
+        current = meta.get("assets") if isinstance(meta.get("assets"), dict) else {}
+        assets = dict(current)
+        for kind in ("background", "music", "overlay"):
+            if kind not in payload.assets:
+                continue
+            name = payload.assets.get(kind)
+            if not name or str(name).strip().lower() in {"", "none", "null"}:
+                assets[kind] = None
+                continue
+            safe = Path(str(name)).name
+            if safe != name or safe in {".", ".."}:
+                raise HTTPException(
+                    status_code=400, detail=f"Invalid asset name: {name}"
+                )
+            assets[kind] = safe
+        meta["assets"] = assets
+    if "script_options" in data and payload.script_options is not None:
+        opts = payload.script_options
+        meta["script_options"] = {
+            "tone": str(opts.get("tone", "") or "").strip(),
+            "line_count": opts.get("line_count"),
+            "audience": str(opts.get("audience", "") or "").strip(),
+        }
+
+    # Keep the standalone script.json in sync for older readers.
+    script_path = run_dir / "script.json"
+    script = _read_json(script_path)
+    if isinstance(script, dict):
+        script["topic"] = meta.get("topic", script.get("topic", ""))
+        script["title"] = meta.get("title", script.get("title", ""))
+        script["mood"] = meta.get("mood", script.get("mood", ""))
+        if "lines" in data and isinstance(meta.get("lines"), list):
+            script["lines"] = [
+                {
+                    "bengali": line.get("bengali", ""),
+                    "urdu": line.get("urdu", ""),
+                    "style": line.get("style", ""),
+                }
+                for line in meta["lines"]
+            ]
+        _write_json(script_path, script)
+
+    _save_run_meta(run_dir, meta)
+    return {"run": _run_public(run_id, meta, run_dir)}
 
 
 @app.delete("/api/runs/{run_id}")

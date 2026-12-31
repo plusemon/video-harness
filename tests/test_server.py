@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -18,6 +19,7 @@ from audio import elevenlabs_error_text
 from config import AppConfig
 from server import (
     LineInput,
+    RunStateUpdateRequest,
     Settings,
     _apply_settings,
     _available_fonts,
@@ -27,6 +29,7 @@ from server import (
     _safe_asset_name,
     _segments_from_lines,
     _verse_lines,
+    api_update_run,
 )
 
 
@@ -294,6 +297,58 @@ class TestServerHelpers(unittest.TestCase):
         self.assertIn("free plan", message)
         self.assertIn("custom voice ID", message)
         self.assertNotIn("free plan", elevenlabs_error_text(401, "invalid api key"))
+
+    def test_update_run_persists_settings_assets_and_script_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = AppConfig(
+                assets_dir=Path(tmp) / "assets",
+                bgm_dir=Path(tmp) / "assets" / "bg_music",
+                overlays_dir=Path(tmp) / "assets" / "overlays",
+                output_dir=Path(tmp) / "output",
+                temp_dir=Path(tmp) / "output" / ".tmp",
+            )
+            run_dir = cfg.output_dir / "demo_run"
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text(
+                '{"run_id": "demo_run", "topic": "Old", "created_at": "x"}',
+                encoding="utf-8",
+            )
+            (run_dir / "script.json").write_text(
+                '{"topic": "Old", "title": "Old", "mood": "", "lines": []}',
+                encoding="utf-8",
+            )
+            payload = RunStateUpdateRequest(
+                topic="New topic",
+                title="New title",
+                mood="sad",
+                lines=[LineInput(bengali="লাইন", urdu="سطر", start=0.0, end=1.5)],
+                settings=Settings(bgm_volume=0.4, bengali_size=72),
+                assets={"background": "bg.png", "music": "song.mp3", "overlay": None},
+                script_options={"tone": "tragic", "line_count": 8, "audience": "all"},
+            )
+            with patch("server.get_config", return_value=cfg):
+                result = api_update_run("demo_run", payload)
+                with self.assertRaises(HTTPException):
+                    api_update_run(
+                        "demo_run",
+                        RunStateUpdateRequest(assets={"music": "../escape.mp3"}),
+                    )
+            self.assertEqual(result["run"]["title"], "New title")
+            self.assertEqual(result["run"]["assets"]["music"], "song.mp3")
+            self.assertEqual(result["run"]["assets"]["background"], "bg.png")
+            saved = __import__("json").loads(
+                (run_dir / "run.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(saved["topic"], "New topic")
+            self.assertEqual(saved["mood"], "sad")
+            self.assertAlmostEqual(saved["settings"]["bgm_volume"], 0.4)
+            self.assertEqual(saved["lines"][0]["bengali"], "লাইন")
+            self.assertEqual(saved["script_options"]["line_count"], 8)
+            script = __import__("json").loads(
+                (run_dir / "script.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(script["title"], "New title")
+            self.assertEqual(script["mood"], "sad")
 
     def test_preview_cache_path_is_stable_and_scoped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

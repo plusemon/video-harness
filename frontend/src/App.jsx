@@ -7,6 +7,8 @@ import {
   Check,
   Loader2,
   Film,
+  Plus,
+  Trash2,
   TerminalSquare,
   ChevronUp,
   CircleAlert,
@@ -228,6 +230,8 @@ export default function App() {
 
   const [runs, setRuns] = useState([])
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+  const [deletingId, setDeletingId] = useState(null)
   const [logsOpen, setLogsOpen] = useState(false)
   const [logs, setLogs] = useState([])
 
@@ -241,6 +245,8 @@ export default function App() {
   const logSeq = useRef(0)
   const historyEl = useRef(null)
   const logEl = useRef(null)
+  const autoSaveTimer = useRef(null)
+  const skipNextAutoSave = useRef(false)
 
   // ---------------------------------------------------------------------------
   // Logging
@@ -637,15 +643,73 @@ export default function App() {
   }
 
   // ---------------------------------------------------------------------------
-  // History
+  // Session + history
   // ---------------------------------------------------------------------------
+
+  function cancelAutoSave() {
+    if (autoSaveTimer.current) {
+      clearTimeout(autoSaveTimer.current)
+      autoSaveTimer.current = null
+    }
+  }
+
+  function resetSession() {
+    if (busy) return
+    cancelAutoSave()
+    skipNextAutoSave.current = false
+    setRunId(null)
+    setTopic('')
+    setScriptTitle('')
+    setScriptMood('')
+    setScriptOptions({ tone: 'auto', lineCount: 'auto', audience: '' })
+    setScriptWarnings([])
+    setLines([])
+    setActiveIndex(0)
+    setSettings(reconcileFonts({ ...initialSettings }, fonts))
+    setSelected({ background: null, music: null, overlay: null })
+    setAudioUrl(null)
+    setVideoUrl(null)
+    setAudioDuration(0)
+    setAudioStale(false)
+    setRenderStale(false)
+    setActiveStep('script')
+    setOpenSection('concept')
+    setCaptionTab('bengali')
+    setErrorBanner(null)
+    setHistoryOpen(false)
+    setConfirmDeleteId(null)
+    pushLog('Started a new session.', 'info')
+  }
+
+  async function deleteRun(run) {
+    if (busy || deletingId) return
+    const id = run.run_id
+    setDeletingId(id)
+    try {
+      await api(`/api/runs/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      setRuns((prev) => prev.filter((r) => r.run_id !== id))
+      setConfirmDeleteId(null)
+      if (id === runId) {
+        resetSession()
+      }
+      pushLog(`Deleted project ${id}.`, 'success')
+    } catch (err) {
+      pushLog(`Could not delete project: ${err.message}`, 'error')
+    } finally {
+      setDeletingId(null)
+    }
+  }
 
   async function openRun(run) {
     if (busy) return
     setHistoryOpen(false)
+    setConfirmDeleteId(null)
     try {
       const data = await api(`/api/runs/${encodeURIComponent(run.run_id)}`)
       const r = data.run
+      cancelAutoSave()
+      // Loading a project must not overwrite it with the previous session's state.
+      skipNextAutoSave.current = true
       setRunId(r.run_id)
       setTopic(r.topic || '')
       setScriptTitle(r.title || '')
@@ -686,6 +750,15 @@ export default function App() {
 
       setSettings(reconcileFonts(normalizeSettings(r.settings), fonts))
       setScriptMood(r.script?.mood || r.mood || '')
+      const savedOpts = r.script_options || {}
+      setScriptOptions({
+        tone: savedOpts.tone || 'auto',
+        lineCount:
+          savedOpts.line_count === null || savedOpts.line_count === undefined
+            ? 'auto'
+            : String(savedOpts.line_count),
+        audience: savedOpts.audience || '',
+      })
       setSelected({
         background: r.assets?.background || null,
         music: r.assets?.music || null,
@@ -747,6 +820,49 @@ export default function App() {
   useEffect(() => {
     if (logEl.current) logEl.current.scrollTop = logEl.current.scrollHeight
   }, [logs, logsOpen])
+
+  // Persist editable project state so reopening from History restores everything
+  // (music/background/overlay selections, captions, voice settings, script edits).
+  useEffect(() => {
+    if (!runId) return undefined
+    if (skipNextAutoSave.current) {
+      skipNextAutoSave.current = false
+      return undefined
+    }
+    const payload = {
+      topic: topic.trim(),
+      title: scriptTitle.trim() || topic.trim(),
+      mood: scriptMood,
+      lines: collectLines(),
+      settings: { ...settings },
+      assets: {
+        background: selected.background || null,
+        music: selected.music || null,
+        overlay: selected.overlay || null,
+      },
+      script_options: {
+        tone: scriptOptions.tone === 'auto' ? '' : scriptOptions.tone,
+        line_count:
+          scriptOptions.lineCount === 'auto' ? null : Number(scriptOptions.lineCount),
+        audience: scriptOptions.audience.trim(),
+      },
+    }
+    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
+    autoSaveTimer.current = setTimeout(async () => {
+      try {
+        await api(`/api/runs/${encodeURIComponent(runId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+      } catch (err) {
+        pushLog(`Could not save project state: ${err.message}`, 'warn')
+      }
+    }, 600)
+    return () => {
+      if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
+    }
+  }, [runId, topic, scriptTitle, scriptMood, scriptOptions, lines, settings, selected])
 
   const steps = [
     {
@@ -926,6 +1042,17 @@ export default function App() {
         </nav>
 
         <div className="topbar-actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={!!busy}
+            title="Start a new project session"
+            onClick={resetSession}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Session
+          </button>
+
           <span className="run-pill" title={runId || 'No run created yet'}>
             <span className={`status-dot ${runId ? 'is-success' : ''}`}></span>
             {runId ? shortRunId(runId) : 'New session'}
@@ -999,58 +1126,113 @@ export default function App() {
                     </div>
                   )}
 
-                  {runs.map((run) => (
-                    <button
-                      type="button"
-                      key={run.run_id}
-                      className={`flex w-full items-start gap-2.5 border-b border-line-soft px-3 py-2.5 text-left transition last:border-b-0 hover:bg-surface ${
-                        run.run_id === runId ? 'bg-accent-soft' : ''
-                      }`}
-                      onClick={() => openRun(run)}
-                    >
-                      <span
-                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-line bg-surface ${
-                          run.has_video
-                            ? 'text-accent-text'
-                            : run.has_audio
-                              ? 'text-success'
-                              : 'text-fg-3'
+                  {runs.map((run) =>
+                    confirmDeleteId === run.run_id ? (
+                      <div
+                        key={run.run_id}
+                        className="flex items-center justify-between gap-2 border-b border-line-soft bg-danger-soft px-3 py-2.5 last:border-b-0"
+                      >
+                        <span className="min-w-0 flex-1 truncate text-[11.5px] font-bold text-danger">
+                          Delete “{run.title || run.topic || 'Untitled run'}”?
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={deletingId === run.run_id}
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-danger btn-sm !text-danger"
+                            disabled={!!busy || deletingId === run.run_id}
+                            onClick={() => deleteRun(run)}
+                          >
+                            {deletingId === run.run_id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                            Delete
+                          </button>
+                        </span>
+                      </div>
+                    ) : (
+                      <div
+                        key={run.run_id}
+                        className={`flex items-start gap-1 border-b border-line-soft pr-1.5 transition last:border-b-0 hover:bg-surface ${
+                          run.run_id === runId ? 'bg-accent-soft' : ''
                         }`}
                       >
-                        {run.has_video ? (
-                          <Film className="h-3.5 w-3.5" />
-                        ) : run.has_audio ? (
-                          <Mic2 className="h-3.5 w-3.5" />
-                        ) : (
-                          <Clock3 className="h-3.5 w-3.5" />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[12px] font-bold text-fg">
-                          {run.title || run.topic || 'Untitled run'}
-                        </span>
-                        <span className="mt-0.5 block truncate text-[10.5px] text-fg-3">
-                          {run.topic || run.run_id}
-                        </span>
-                        <span className="mt-1.5 flex items-center gap-2">
-                          <span className="font-mono text-[10px] text-fg-3">
-                            {runTimeLabel(run.updated_at || run.created_at)}
-                          </span>
+                        <button
+                          type="button"
+                          className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5 text-left"
+                          onClick={() => openRun(run)}
+                        >
                           <span
-                            className={`chip ${
+                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-line bg-surface ${
                               run.has_video
-                                ? 'chip-accent'
+                                ? 'text-accent-text'
                                 : run.has_audio
                                   ? 'text-success'
-                                  : ''
+                                  : 'text-fg-3'
                             }`}
                           >
-                            {run.has_video ? 'MP4' : run.has_audio ? 'Audio' : 'Script'}
+                            {run.has_video ? (
+                              <Film className="h-3.5 w-3.5" />
+                            ) : run.has_audio ? (
+                              <Mic2 className="h-3.5 w-3.5" />
+                            ) : (
+                              <Clock3 className="h-3.5 w-3.5" />
+                            )}
                           </span>
-                        </span>
-                      </span>
-                    </button>
-                  ))}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[12px] font-bold text-fg">
+                              {run.title || run.topic || 'Untitled run'}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[10.5px] text-fg-3">
+                              {run.topic || run.run_id}
+                            </span>
+                            <span className="mt-1.5 flex items-center gap-2">
+                              <span className="font-mono text-[10px] text-fg-3">
+                                {runTimeLabel(run.updated_at || run.created_at)}
+                              </span>
+                              <span
+                                className={`chip ${
+                                  run.has_video
+                                    ? 'chip-accent'
+                                    : run.has_audio
+                                      ? 'text-success'
+                                      : ''
+                                }`}
+                              >
+                                {run.has_video
+                                  ? 'MP4'
+                                  : run.has_audio
+                                    ? 'Audio'
+                                    : 'Script'}
+                              </span>
+                            </span>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-danger mt-2 shrink-0"
+                          title="Delete project"
+                          aria-label={`Delete project ${run.title || run.topic || run.run_id}`}
+                          disabled={!!busy || !!deletingId}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setConfirmDeleteId(run.run_id)
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ),
+                  )}
                 </div>
               </div>
             )}
