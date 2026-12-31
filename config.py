@@ -191,11 +191,19 @@ class SubtitleConfig:
     bengali_y: float = 0.5224
     bengali_fade_ms: int = 300
 
+    # Caption animation presets (see shared/caption_animations.json).
+    bengali_anim_preset: str = "fade"
+    bengali_anim_intensity: float = 0.6
+    bengali_anim_exit: bool = True
+
     secondary_show: bool = True
     secondary_opacity: float = 1.0
     secondary_x: float = 0.5
     secondary_y: float = 0.4776
     secondary_fade_ms: int = 300
+    secondary_anim_preset: str = "fade"
+    secondary_anim_intensity: float = 0.6
+    secondary_anim_exit: bool = True
 
 
 @dataclass
@@ -216,9 +224,6 @@ class AudioConfig:
     loudnorm_lra: float = 11.0
     edge_tts_voice: str = "bn-BD-NabanitaNeural"
     edge_tts_rate: str = "-10%"
-    elevenlabs_voice_id: str = field(
-        default_factory=lambda: os.getenv("ELEVENLABS_VOICE_ID", "")
-    )
     elevenlabs_model_id: str = field(
         default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_v3")
     )
@@ -269,6 +274,26 @@ class AppConfig:
     )
     openai_model: str = field(
         default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    )
+
+    # Retry/timeout policy for LLM provider calls.
+    llm_max_retries: int = field(
+        default_factory=lambda: int(os.getenv("LLM_MAX_RETRIES", "3") or 3)
+    )
+    llm_retry_base_delay_sec: float = field(
+        default_factory=lambda: float(os.getenv("LLM_RETRY_BASE_DELAY_SEC", "2") or 2)
+    )
+    llm_retry_max_delay_sec: float = field(
+        default_factory=lambda: float(os.getenv("LLM_RETRY_MAX_DELAY_SEC", "30") or 30)
+    )
+    llm_retry_jitter: float = field(
+        default_factory=lambda: float(os.getenv("LLM_RETRY_JITTER", "0") or 0)
+    )
+    llm_timeout_sec: float = field(
+        default_factory=lambda: float(os.getenv("LLM_TIMEOUT_SEC", "30") or 30)
+    )
+    gemini_timeout_ms: int = field(
+        default_factory=lambda: int(os.getenv("GEMINI_TIMEOUT_MS", "30000") or 30000)
     )
 
     video: VideoConfig = field(default_factory=VideoConfig)

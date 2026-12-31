@@ -22,6 +22,11 @@ import {
   stripSpeechTags,
 } from '../captions.js'
 import { backgroundTransform } from '../backgroundEffects.js'
+import {
+  FALLBACK_CAPTION_ANIMATIONS,
+  findCaptionAnimation,
+  sampleCaptionAnimation,
+} from '../captionAnimations.js'
 
 const watermarkPositions = {
   top_left: { top: '3.2%', left: '4.4%' },
@@ -230,6 +235,7 @@ export default function PreviewCanvas({
   watermarkText = '',
   watermarkPosition = 'bottom_right',
   settings = {},
+  captionAnimations = FALLBACK_CAPTION_ANIMATIONS,
   fonts = { bengali: [], urdu: [] },
   line = { bengali: '', urdu: '' },
   lines = [],
@@ -266,6 +272,8 @@ export default function PreviewCanvas({
   const [currentTime, setCurrentTime] = useState(0)
   const [mediaDuration, setMediaDuration] = useState(0)
   const [demoTime, setDemoTime] = useState(0)
+  const [captionDemoMs, setCaptionDemoMs] = useState(0)
+  const [centerGuides, setCenterGuides] = useState({ x: false, y: false })
 
   function measure() {
     const el = stageEl.current
@@ -435,18 +443,45 @@ export default function PreviewCanvas({
     const startX = event.clientX
     const startY = event.clientY
     const round = (v) => Math.round(v * 10000) / 10000
+    const centerX = CANVAS_W / 2
+    const centerY = CANVAS_H / 2
+    // Snap tolerance stays constant on screen regardless of preview size.
+    const snapX = (10 / rect.width) * CANVAS_W
+    const snapY = (10 / rect.height) * CANVAS_H
 
     function onMove(ev) {
-      const nextX = geo.x + ((ev.clientX - startX) / rect.width) * CANVAS_W
-      const nextY = geo.y + ((ev.clientY - startY) / rect.height) * CANVAS_H
-      const clampedX = Math.min(Math.max(nextX, MIN_X), MAX_X)
-      const clampedY = Math.min(Math.max(nextY, 0), CANVAS_H)
+      let nextX = geo.x + ((ev.clientX - startX) / rect.width) * CANVAS_W
+      let nextY = geo.y + ((ev.clientY - startY) / rect.height) * CANVAS_H
+      // Hold Shift to constrain the caption to a straight horizontal or
+      // vertical line (whichever axis the pointer has moved furthest along).
+      if (ev.shiftKey) {
+        const deltaX = Math.abs(ev.clientX - startX)
+        const deltaY = Math.abs(ev.clientY - startY)
+        if (deltaX >= deltaY) nextY = geo.y
+        else nextX = geo.x
+      }
+      let clampedX = Math.min(Math.max(nextX, MIN_X), MAX_X)
+      let clampedY = Math.min(Math.max(nextY, 0), CANVAS_H)
+      let guideX = false
+      let guideY = false
+      if (Math.abs(clampedX - centerX) <= snapX) {
+        clampedX = centerX
+        guideX = true
+      }
+      if (Math.abs(clampedY - centerY) <= snapY) {
+        clampedY = centerY
+        guideY = true
+      }
+      setCenterGuides((prev) =>
+        prev.x === guideX && prev.y === guideY ? prev : { x: guideX, y: guideY },
+      )
       onCaptionChange(lang, {
         x: round(clampedX / CANVAS_W),
         y: round(clampedY / CANVAS_H),
       })
     }
     function onUp() {
+      setCenterGuides({ x: false, y: false })
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
@@ -537,6 +572,35 @@ export default function PreviewCanvas({
     applyMusicVolume(currentTime)
   }, [bgmVolume, bgmFadeOutSec])
 
+  // Without a voiceover, loop the active caption's animation so its timing and
+  // motion are visible in the live preview.
+  useEffect(() => {
+    if (audioUrl || !lines.length) {
+      setCaptionDemoMs(0)
+      return undefined
+    }
+    const start = Number(line?.start)
+    const end = Number(line?.end)
+    const segMs =
+      Number.isFinite(start) && Number.isFinite(end) && end > start
+        ? (end - start) * 1000
+        : 2200
+    const cycle = Math.max(1600, segMs + 600)
+    let raf = 0
+    let lastPaint = 0
+    const started = performance.now()
+    const loop = (now) => {
+      if (now - lastPaint >= 33) {
+        setCaptionDemoMs((now - started) % cycle)
+        lastPaint = now
+      }
+      raf = requestAnimationFrame(loop)
+    }
+    setCaptionDemoMs(0)
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [audioUrl, activeIndex, line?.start, line?.end, lines.length])
+
   const canvasH = Math.round((canvasW * 16) / 9)
 
   const watermarkStyle = useMemo(
@@ -554,13 +618,37 @@ export default function PreviewCanvas({
     ? videoUrl + (videoUrl.includes('?') ? '&' : '?') + 'download=1'
     : '#'
 
+  const segStartSec = Number(line?.start)
+  const segEndSec = Number(line?.end)
+  const hasLineTiming =
+    Number.isFinite(segStartSec) &&
+    Number.isFinite(segEndSec) &&
+    segEndSec > segStartSec
+  const lineSegmentMs = hasLineTiming
+    ? Math.max(1, (segEndSec - segStartSec) * 1000)
+    : 2200
+  const usesAudioClock = !!audioUrl && hasLineTiming
+
   const captionLayers = [
     { lang: 'bengali', text: displayBengali },
     { lang: 'urdu', text: displayUrdu },
   ]
     .map(({ lang, text }) => {
       const cfg = captionConfig(settings, lang)
-      return { lang, text, cfg, geo: captionGeometry(cfg) }
+      const animPreset = findCaptionAnimation(captionAnimations, cfg.anim_preset)
+      const demoOver = !usesAudioClock && captionDemoMs > lineSegmentMs
+      const elapsedMs = usesAudioClock
+        ? Math.max(0, currentTime * 1000 - segStartSec * 1000)
+        : Math.min(captionDemoMs, lineSegmentMs)
+      const anim = sampleCaptionAnimation(animPreset, {
+        elapsedMs,
+        segmentMs: lineSegmentMs,
+        durationMs: cfg.fade_ms,
+        intensity: cfg.anim_intensity,
+        exitEnabled: cfg.anim_exit,
+      })
+      if (demoOver) anim.opacity = 0
+      return { lang, text, cfg, geo: captionGeometry(cfg), anim }
     })
     .filter(({ text, cfg }) => cfg.show && text.trim())
 
@@ -633,7 +721,7 @@ export default function PreviewCanvas({
               </p>
               <p className="max-w-[260px] text-[11.5px] leading-relaxed text-fg-2">
                 {busy === 'script'
-                  ? 'The script will appear in the editor on the right.'
+                  ? 'The script will appear in the editor on the right. If the model is busy, it retries automatically.'
                   : busy === 'audio'
                     ? 'Generating audio and syncing each line’s timestamps.'
                     : 'FFmpeg is baking captions, music, overlay and watermark.'}
@@ -735,13 +823,22 @@ export default function PreviewCanvas({
                 </div>
               )}
 
-              {captionLayers.map(({ lang, text, cfg, geo }) => {
+              {captionLayers.map(({ lang, text, cfg, geo, anim }) => {
                 const isUrdu = lang === 'urdu'
                 const outline = Math.max(0, cfg.outline_width)
                 const shadow = Math.max(0, cfg.shadow)
                 const fallback = isUrdu
                   ? "'Noto Naskh Arabic', serif"
                   : "'Noto Sans Bengali', serif"
+                const filters = []
+                if (shadow > 0) {
+                  filters.push(
+                    `drop-shadow(${shadow * canvasScale}px ${shadow * canvasScale}px 0 var(--preview-caption-shadow))`,
+                  )
+                }
+                if (anim.blur > 0.01) {
+                  filters.push(`blur(${anim.blur * canvasScale}px)`)
+                }
                 return (
                   <div
                     key={`caption-${lang}`}
@@ -760,11 +857,15 @@ export default function PreviewCanvas({
                   >
                     <div
                       key={`caption-line-${lang}-${activeIndex}`}
-                      className="caption-fade w-full"
+                      className="w-full"
                       lang={isUrdu ? 'ur' : 'bn'}
                       dir={isUrdu ? 'rtl' : 'ltr'}
                       style={{
-                        '--fade-ms': `${Math.max(0, cfg.fade_ms)}ms`,
+                        opacity: anim.opacity,
+                        transform: `translate(${anim.dx * canvasScale}px, ${
+                          anim.dy * canvasScale
+                        }px) scale(${anim.scale})`,
+                        transformOrigin: 'center center',
                         fontFamily: `'${cfg.font}', ${fallback}`,
                         fontSize: `${Math.max(1, cfg.size) * canvasScale}px`,
                         lineHeight: fontLineHeight(cfg.font, fonts),
@@ -778,10 +879,7 @@ export default function PreviewCanvas({
                           outline > 0
                             ? `${outline * 2 * canvasScale}px ${cfg.outline_color}`
                             : undefined,
-                        filter:
-                          shadow > 0
-                            ? `drop-shadow(${shadow * canvasScale}px ${shadow * canvasScale}px 0 var(--preview-caption-shadow))`
-                            : undefined,
+                        filter: filters.length ? filters.join(' ') : undefined,
                       }}
                     >
                       {text}
@@ -789,6 +887,20 @@ export default function PreviewCanvas({
                   </div>
                 )
               })}
+
+              {/* Lime centre guides while a caption snaps to the X or Y axis */}
+              {centerGuides.x && (
+                <div
+                  className="caption-center-guide caption-center-guide-v"
+                  aria-hidden="true"
+                ></div>
+              )}
+              {centerGuides.y && (
+                <div
+                  className="caption-center-guide caption-center-guide-h"
+                  aria-hidden="true"
+                ></div>
+              )}
             </div>
           )}
         </div>

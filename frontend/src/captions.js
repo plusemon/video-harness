@@ -22,6 +22,9 @@ export const CAPTION_DEFAULTS = {
     x: 0.5,
     y: 0.5224,
     fade_ms: 300,
+    anim_preset: 'fade',
+    anim_intensity: 0.6,
+    anim_exit: true,
   },
   urdu: {
     show: true,
@@ -35,6 +38,9 @@ export const CAPTION_DEFAULTS = {
     x: 0.5,
     y: 0.4776,
     fade_ms: 300,
+    anim_preset: 'fade',
+    anim_intensity: 0.6,
+    anim_exit: true,
   },
 }
 
@@ -125,6 +131,12 @@ export function captionConfig(settings, lang) {
     x: num('x'),
     y: num('y'),
     fade_ms: num('fade_ms'),
+    anim_preset: settings?.[prefix + 'anim_preset'] || defaults.anim_preset,
+    anim_intensity: num('anim_intensity'),
+    anim_exit:
+      settings?.[prefix + 'anim_exit'] === undefined
+        ? defaults.anim_exit
+        : settings?.[prefix + 'anim_exit'] !== false,
   }
 }
 

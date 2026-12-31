@@ -329,9 +329,9 @@ def _elevenlabs_synthesize(
 ) -> None:
     if not config.elevenlabs_api_key:
         raise RuntimeError("ELEVENLABS_API_KEY is not set.")
-    resolved_voice_id = voice_id or config.audio.elevenlabs_voice_id
+    resolved_voice_id = (voice_id or "").strip()
     if not resolved_voice_id:
-        raise RuntimeError("ELEVENLABS_VOICE_ID is not set.")
+        raise RuntimeError("Select an ElevenLabs voice first.")
 
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{resolved_voice_id}"
     headers = {

@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "none",
+      "label": "None",
+      "description": "Caption appears and disappears instantly.",
+      "default_duration_ms": 300,
+      "default_intensity": 0.6,
+      "supports_exit": false,
+      "enter": [],
+      "exit": []
+    },
+    {
+      "id": "fade",
+      "label": "Fade",
+      "description": "Classic opacity fade in and out.",
+      "default_duration_ms": 300,
+      "default_intensity": 0.6,
+      "supports_exit": true,
+      "enter": [
+        { "at": 0, "opacity": 0 },
+        { "at": 1, "opacity": 1 }
+      ],
+      "exit": [
+        { "at": 0, "opacity": 1 },
+        { "at": 1, "opacity": 0 }
+      ]
+    },
+    {
+      "id": "rise",
+      "label": "Rise Up",
+      "description": "Caption lifts into place while fading in.",
+      "default_duration_ms": 380,
+      "default_intensity": 0.6,
+      "supports_exit": true,
+      "enter": [
+        { "at": 0, "opacity": 0, "dy": 40 },
+        { "at": 1, "opacity": 1, "dy": 0 }
+      ],
+      "exit": [
+        { "at": 0, "opacity": 1 },
+        { "at": 1, "opacity": 0 }
+      ]
+    },
+    {
+      "id": "pop",
+      "label": "Pop",
+      "description": "Caption pops up from slightly smaller while fading in.",
+      "default_duration_ms": 360,
+      "default_intensity": 0.6,
+      "supports_exit": true,
+      "enter": [
+        { "at": 0, "opacity": 0, "scale": 0.82 },
+        { "at": 1, "opacity": 1, "scale": 1 }
+      ],
+      "exit": [
+        { "at": 0, "opacity": 1, "scale": 1 },
+        { "at": 1, "opacity": 0, "scale": 0.94 }
+      ]
+    },
+    {
+      "id": "slide_left",
+      "label": "Slide from Left",
+      "description": "Caption slides in from the left edge while fading in.",
+      "default_duration_ms": 420,
+      "default_intensity": 0.6,
+      "supports_exit": true,
+      "enter": [
+        { "at": 0, "opacity": 0, "dx": -80 },
+        { "at": 1, "opacity": 1, "dx": 0 }
+      ],
+      "exit": [
+        { "at": 0, "opacity": 1 },
+        { "at": 1, "opacity": 0 }
+      ]
+    },
+    {
+      "id": "slide_right",
+      "label": "Slide from Right",
+      "description": "Caption slides in from the right edge while fading in.",
+      "default_duration_ms": 420,
+      "default_intensity": 0.6,
+      "supports_exit": true,
+      "enter": [
+        { "at": 0, "opacity": 0, "dx": 80 },
+        { "at": 1, "opacity": 1, "dx": 0 }
+      ],
+      "exit": [
+        { "at": 0, "opacity": 1 },
+        { "at": 1, "opacity": 0 }
+      ]
+    },
+    {
+      "id": "blur_in",
+      "label": "Blur In",
+      "description": "Caption sharpens into focus while fading in.",
+      "default_duration_ms": 450,
+      "default_intensity": 0.6,
+      "supports_exit": true,
+      "enter": [
+        { "at": 0, "opacity": 0, "blur": 10 },
+        { "at": 1, "opacity": 1, "blur": 0 }
+      ],
+      "exit": [
+        { "at": 0, "opacity": 1, "blur": 0 },
+        { "at": 1, "opacity": 0, "blur": 6 }
+      ]
+    },
+    {
+      "id": "zoom_out",
+      "label": "Zoom Out",
+      "description": "Caption settles down from a slightly larger size.",
+      "default_duration_ms": 400,
+      "default_intensity": 0.6,
+      "supports_exit": true,
+      "enter": [
+        { "at": 0, "opacity": 0, "scale": 1.18 },
+        { "at": 1, "opacity": 1, "scale": 1 }
+      ],
+      "exit": [
+        { "at": 0, "opacity": 1, "scale": 1 },
+        { "at": 1, "opacity": 0, "scale": 0.94 }
+      ]
+    }
+  ]
+}

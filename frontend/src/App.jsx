@@ -63,12 +63,29 @@ async function api(path, options = {}) {
   return data
 }
 
-function postJson(path, body) {
+function postJson(path, body, timeoutMs = 0) {
+  const controller = timeoutMs > 0 ? new AbortController() : null
+  const timer =
+    controller && timeoutMs > 0
+      ? setTimeout(() => controller.abort(), timeoutMs)
+      : null
   return api(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: controller?.signal,
   })
+    .catch((err) => {
+      if (err?.name === 'AbortError') {
+        throw new Error(
+          'The request timed out. The AI provider may still be busy — please try again.',
+        )
+      }
+      throw err
+    })
+    .finally(() => {
+      if (timer) clearTimeout(timer)
+    })
 }
 
 function estimateTimings(rawLines, totalSeconds = null) {
@@ -445,14 +462,18 @@ export default function App() {
     setScriptWarnings([])
     pushLog(`Requesting script from "${settings.provider}" provider for: ${t}`)
     try {
-      const data = await postJson('/api/script/generate', {
-        topic: t,
-        provider: settings.provider,
-        tone: scriptOptions.tone === 'auto' ? '' : scriptOptions.tone,
-        line_count:
-          scriptOptions.lineCount === 'auto' ? null : Number(scriptOptions.lineCount),
-        audience: scriptOptions.audience.trim(),
-      })
+      const data = await postJson(
+        '/api/script/generate',
+        {
+          topic: t,
+          provider: settings.provider,
+          tone: scriptOptions.tone === 'auto' ? '' : scriptOptions.tone,
+          line_count:
+            scriptOptions.lineCount === 'auto' ? null : Number(scriptOptions.lineCount),
+          audience: scriptOptions.audience.trim(),
+        },
+        150000,
+      )
       const title = data.script?.title || t
       const nextLines = estimateTimings(data.script?.lines || [])
       const warnings = Array.isArray(data.warnings) ? data.warnings : []
@@ -1296,6 +1317,7 @@ export default function App() {
           uploading={uploading}
           health={health}
           effectCatalog={effectCatalog}
+          captionAnimations={health?.caption_animations}
           resolvedBackgroundEffect={resolvedBackgroundEffect}
           scriptMood={scriptMood}
           openSection={openSection}
@@ -1339,6 +1361,7 @@ export default function App() {
           watermarkText={settings.watermark_text}
           watermarkPosition={settings.watermark_position}
           settings={settings}
+          captionAnimations={health?.caption_animations}
           fonts={fonts}
           busy={busy}
           line={currentLine}

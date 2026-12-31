@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from config import AppConfig
+from retry import RetryPolicy, retry_call
 from speech_tags import (
     ALLOWED_SPEECH_TAGS,
     TAG_BOUNDARY_CHARS,
@@ -85,6 +87,34 @@ class ReelScript(BaseModel):
         min_length=1,
         description="Aesthetic visual background prompt matching the mood.",
     )
+
+
+class ConceptIdea(BaseModel):
+    """A single fresh video concept/topic returned by the LLM."""
+
+    topic: str = Field(
+        min_length=1,
+        description=(
+            "A fresh, specific Bengali video concept or emotional mood for a short "
+            "vertical Reel script, 1-2 short phrases."
+        ),
+    )
+
+
+_CONCEPT_DIRECTIONS = (
+    "a quiet everyday object that carries a hidden memory",
+    "a turning point in a long relationship",
+    "a small moment of self-discovery during a daily routine",
+    "a letter or message never sent",
+    "the feeling of a city or season at an unusual hour",
+    "a lesson learned from an elder or stranger",
+    "an unexpected act of kindness between strangers",
+    "a nostalgic childhood detail that still stings or comforts",
+    "a metaphor from nature that mirrors a human emotion",
+    "the contrast between who we were and who we became",
+    "a simple habit that reveals loneliness or hope",
+    "a moment of letting go and starting again",
+)
 
 
 def _build_prompt(
@@ -511,6 +541,27 @@ def cleanup_script(
     )
 
 
+def _llm_retry_policy(config: AppConfig) -> RetryPolicy:
+    return RetryPolicy(
+        max_retries=config.llm_max_retries,
+        base_delay=config.llm_retry_base_delay_sec,
+        max_delay=config.llm_retry_max_delay_sec,
+        jitter=config.llm_retry_jitter,
+    )
+
+
+def _gemini_http_options(types, config: AppConfig):
+    return types.HttpOptions(timeout=config.gemini_timeout_ms)
+
+
+def _call_with_retry(fn, config: AppConfig, *, label: str):
+    return retry_call(
+        fn,
+        policy=_llm_retry_policy(config),
+        label=label,
+    )
+
+
 def _resolve_provider(provider: ProviderName, config: AppConfig) -> str:
     if provider in ("gemini", "openai"):
         return provider
@@ -536,7 +587,10 @@ def _call_gemini(prompt: str, config: AppConfig, model: str | None = None) -> Re
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not set.")
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(
+        api_key=api_key,
+        http_options=_gemini_http_options(types, config),
+    )
     response = client.models.generate_content(
         model=model or config.gemini_model,
         contents=prompt,
@@ -574,7 +628,10 @@ def _call_openai(prompt: str, config: AppConfig, model: str | None = None) -> Re
         raise RuntimeError("OPENAI_API_KEY is not set.")
 
     base_url = config.openai_base_url or os.getenv("OPENAI_BASE_URL") or None
-    client = OpenAI(api_key=api_key, base_url=base_url) if base_url else OpenAI(api_key=api_key)
+    client_kwargs = {"api_key": api_key, "timeout": config.llm_timeout_sec}
+    if base_url:
+        client_kwargs["base_url"] = base_url
+    client = OpenAI(**client_kwargs)
     target_model = model or config.openai_model
     messages = [
         {
@@ -619,8 +676,16 @@ def _call_provider(
     model: str | None,
 ) -> ReelScript:
     if resolved == "gemini":
-        return _call_gemini(prompt, config, model=model)
-    return _call_openai(prompt, config, model=model)
+        return _call_with_retry(
+            lambda: _call_gemini(prompt, config, model=model),
+            config,
+            label="Gemini script generation",
+        )
+    return _call_with_retry(
+        lambda: _call_openai(prompt, config, model=model),
+        config,
+        label="OpenAI script generation",
+    )
 
 
 def generate_script_checked(
@@ -696,3 +761,149 @@ def generate_script(
         audience=audience,
     )
     return script
+
+
+def _build_concept_prompt(
+    tone: str = "",
+    audience: str = "",
+    avoid: str = "",
+) -> str:
+    direction = random.choice(_CONCEPT_DIRECTIONS)
+    parts = [
+        "You are a creative director for short vertical Bengali-language video Reels.",
+        "Invent ONE fresh, specific video concept — the central topic or emotional mood — "
+        "that would make a compelling 6-8 line poetic Reel script.",
+        "Write the concept in natural Bengali (Bengali script) as 1-2 short phrases, "
+        "at most 120 characters.",
+        "Make it concrete and evocative so it suggests a story, not a generic category.",
+        "Do not include quotes, numbering, explanation, hashtags, or emojis.",
+        f"Creative direction (use as loose inspiration, be original): {direction}.",
+        "Return only a JSON object with a `topic` field, for example "
+        '{"topic": "একাকীত্ব ও রাতের নীরবতা"}.',
+    ]
+    if tone and tone.strip() and tone.strip().lower() != "auto":
+        parts.append(f"Match this tone: {tone.strip()}.")
+    if audience and audience.strip():
+        parts.append(f"Written for this audience: {audience.strip()}.")
+    if avoid and avoid.strip():
+        parts.append(
+            f"Avoid repeating or closely resembling the current topic: {avoid.strip()}."
+        )
+    return "\n".join(parts)
+
+
+def _sanitize_concept(raw: str) -> str:
+    text = re.sub(r"\s+", " ", (raw or "").strip()).strip("\"'“”‘’`")
+    if len(text) > 160:
+        text = text[:160].rsplit(" ", 1)[0].rstrip(" ,.-")
+    return text
+
+
+def _call_concept_gemini(prompt: str, config: AppConfig, model: str | None = None) -> ConceptIdea:
+    try:
+        from google import genai
+        from google.genai import types
+    except ImportError as exc:
+        raise ImportError(
+            "google-genai is not installed. Run: pip install google-genai"
+        ) from exc
+
+    api_key = config.gemini_api_key or os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set.")
+
+    client = genai.Client(
+        api_key=api_key,
+        http_options=_gemini_http_options(types, config),
+    )
+    response = client.models.generate_content(
+        model=model or config.gemini_model,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ConceptIdea,
+            temperature=1.0,
+        ),
+    )
+    raw = response.text or ""
+    return ConceptIdea.model_validate_json(raw)
+
+
+def _call_concept_openai(prompt: str, config: AppConfig, model: str | None = None) -> ConceptIdea:
+    try:
+        from openai import OpenAI
+    except ImportError as exc:
+        raise ImportError("openai is not installed. Run: pip install openai") from exc
+
+    api_key = config.openai_api_key or os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is not set.")
+
+    base_url = config.openai_base_url or os.getenv("OPENAI_BASE_URL") or None
+    client_kwargs = {"api_key": api_key, "timeout": config.llm_timeout_sec}
+    if base_url:
+        client_kwargs["base_url"] = base_url
+    client = OpenAI(**client_kwargs)
+    target_model = model or config.openai_model
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You generate fresh video concepts for short vertical Reels. "
+                "Return only a valid JSON object matching this schema: "
+                f"{json.dumps(ConceptIdea.model_json_schema())}"
+            ),
+        },
+        {"role": "user", "content": prompt},
+    ]
+
+    try:
+        response = client.beta.chat.completions.parse(
+            model=target_model,
+            messages=messages,
+            response_format=ConceptIdea,
+            temperature=1.0,
+        )
+        parsed = response.choices[0].message.parsed
+        if parsed is not None:
+            return parsed
+        raw = response.choices[0].message.content or "{}"
+        return ConceptIdea.model_validate(_extract_json_object(raw))
+    except Exception:
+        response = client.chat.completions.create(
+            model=target_model,
+            messages=messages,
+            response_format={"type": "json_object"},
+            temperature=1.0,
+        )
+        raw = response.choices[0].message.content or "{}"
+        return ConceptIdea.model_validate(_extract_json_object(raw))
+
+
+def generate_concept(
+    config: AppConfig,
+    provider: ProviderName = "auto",
+    model: str | None = None,
+    tone: str = "",
+    audience: str = "",
+    avoid: str = "",
+) -> str:
+    """Generate a fresh random video concept (topic/mood) with the LLM."""
+    resolved = _resolve_provider(provider, config)
+    prompt = _build_concept_prompt(tone=tone, audience=audience, avoid=avoid)
+    if resolved == "gemini":
+        idea = _call_with_retry(
+            lambda: _call_concept_gemini(prompt, config, model=model),
+            config,
+            label="Gemini concept generation",
+        )
+    else:
+        idea = _call_with_retry(
+            lambda: _call_concept_openai(prompt, config, model=model),
+            config,
+            label="OpenAI concept generation",
+        )
+    topic = _sanitize_concept(idea.topic)
+    if not topic:
+        raise RuntimeError("The model returned an empty concept. Try again.")
+    return topic

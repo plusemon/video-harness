@@ -176,6 +176,7 @@
   --preview-watermark: #ffffff;
   --preview-particle: #fef3c7;
   --preview-caption-shadow: rgba(0, 0, 0, 0.5);
+  --preview-guide: #9dff00;
   --preview-fallback-bg:
     radial-gradient(ellipse 90% 60% at 50% 18%, #28324a 0%, transparent 60%),
     radial-gradient(ellipse 70% 50% at 20% 90%, #2c2030 0%, transparent 60%),
@@ -948,6 +949,13 @@
     border-color: var(--accent-line);
     background: var(--accent-soft);
     color: var(--accent-text);
+  }
+
+  .preset-btn.is-active {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
   }
 
   .color-field {
@@ -1967,6 +1975,31 @@
 
 .caption-fade {
   animation: captionFadeIn var(--fade-ms, 300ms) linear both;
+}
+
+/* Illustrator-style lime smart guides shown when a caption centres on an axis */
+.caption-center-guide {
+  position: absolute;
+  z-index: 8;
+  background: var(--preview-guide);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--preview-guide) 70%, transparent);
+  pointer-events: none;
+}
+
+.caption-center-guide-v {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+}
+
+.caption-center-guide-h {
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 2px;
+  transform: translateY(-50%);
 }
 
 @keyframes captionFadeIn {

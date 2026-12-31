@@ -16,6 +16,11 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 from agent import ReelScript, VerseLine, _call_openai
+from caption_animations import (
+    caption_animation_ids,
+    compile_caption_animation_ass,
+    resolve_caption_animation,
+)
 from config import font_line_height, get_config
 from effects import BACKGROUND_EFFECT_IDS, resolve_background_effect
 from main import main as cli_main
@@ -127,6 +132,61 @@ class TestPipeline(unittest.TestCase):
                 len([line for line in hidden.splitlines() if line.startswith("Dialogue:")]),
                 0,
             )
+
+    def test_caption_animations_compile_per_preset(self) -> None:
+        self.assertEqual(resolve_caption_animation("does_not_exist"), "fade")
+        for preset_id in caption_animation_ids():
+            tags = compile_caption_animation_ass(
+                preset_id=preset_id,
+                intensity=0.6,
+                exit_enabled=True,
+                duration_ms=400,
+                segment_ms=2500,
+                opacity=1.0,
+                x=540,
+                y=960,
+            )
+            self.assertIn(r"\an5", tags)
+            if preset_id == "none":
+                self.assertEqual(tags, r"\alpha&H00&" + r"\an5\pos(540,960)")
+            if preset_id == "fade":
+                self.assertIn(r"\fad(400,400)", tags)
+            if preset_id in {"rise", "slide_left", "slide_right"}:
+                self.assertIn(r"\move(", tags)
+            if preset_id in {"pop", "zoom_out"}:
+                self.assertIn(r"\fscx", tags)
+            if preset_id == "blur_in":
+                self.assertIn(r"\blur", tags)
+
+    def test_caption_animation_short_segment_and_exit_toggle(self) -> None:
+        # 400 + 400 ms does not fit 80% of a 500 ms caption -> scaled to 200 each.
+        tags = compile_caption_animation_ass(
+            preset_id="rise",
+            intensity=1.0,
+            exit_enabled=True,
+            duration_ms=400,
+            segment_ms=500,
+            opacity=1.0,
+            x=540,
+            y=960,
+        )
+        self.assertIn(r"\move(540,1000,540,960,0,200)", tags)
+        self.assertIn(r"\t(300,500,1,\alpha&HFF&)", tags)
+
+        no_exit = compile_caption_animation_ass(
+            preset_id="rise",
+            intensity=0.5,
+            exit_enabled=False,
+            duration_ms=400,
+            segment_ms=2500,
+            opacity=0.5,
+            x=540,
+            y=960,
+        )
+        # Half intensity: 40 * 0.5 = 20 px lift, base opacity 50% -> alpha 0x80.
+        self.assertIn(r"\move(540,980,540,960,0,400)", no_exit)
+        self.assertIn(r"\alpha&H80&", no_exit)
+        self.assertNotIn("500", no_exit)
 
     def test_build_ffmpeg_command_layers(self) -> None:
         cfg = get_config()
@@ -272,7 +332,9 @@ class TestPipeline(unittest.TestCase):
             result = _call_openai("prompt", cfg)
 
         mock_openai_cls.assert_called_once_with(
-            api_key="test-key", base_url="https://example.com/v1"
+            api_key="test-key",
+            base_url="https://example.com/v1",
+            timeout=cfg.llm_timeout_sec,
         )
         self.assertEqual(result.title, "test title")
 

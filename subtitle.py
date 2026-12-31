@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from caption_animations import compile_caption_animation_ass
 from config import AppConfig, font_line_height
 
 
@@ -136,27 +137,46 @@ def build_ass_subtitles(
     show_bengali = s.bengali_show
 
     for seg in segments:
-        start_ts = format_ass_time(float(seg["start"]))
-        end_ts = format_ass_time(float(seg["end"]))
+        seg_start = float(seg["start"])
+        seg_end = float(seg["end"])
+        seg_ms = max(0.0, (seg_end - seg_start) * 1000.0)
+        start_ts = format_ass_time(seg_start)
+        end_ts = format_ass_time(seg_end)
         bengali_text = _escape_ass_text(str(seg.get("bengali", "")))
         urdu_text = _escape_ass_text(str(seg.get("urdu", "")))
 
         if show_urdu and urdu_text:
-            ur_fade_tag = rf"\fad({ur_fade},{ur_fade})"
+            ur_tags = compile_caption_animation_ass(
+                preset_id=s.secondary_anim_preset,
+                intensity=s.secondary_anim_intensity,
+                exit_enabled=s.secondary_anim_exit,
+                duration_ms=s.secondary_fade_ms,
+                segment_ms=seg_ms,
+                opacity=s.secondary_opacity,
+                x=ur_x,
+                y=ur_y,
+            )
             events.append(
                 f"Dialogue: 0,{start_ts},{end_ts},Secondary,,"
                 f"{ur_margin},{ur_margin},0,,"
-                rf"{{{ur_fade_tag}{_alpha_tag(s.secondary_opacity)}"
-                rf"\an5\pos({ur_x},{ur_y})}}{urdu_text}"
+                rf"{{{ur_tags}}}{urdu_text}"
             )
 
         if show_bengali and bengali_text:
-            bn_fade_tag = rf"\fad({bn_fade},{bn_fade})"
+            bn_tags = compile_caption_animation_ass(
+                preset_id=s.bengali_anim_preset,
+                intensity=s.bengali_anim_intensity,
+                exit_enabled=s.bengali_anim_exit,
+                duration_ms=s.bengali_fade_ms,
+                segment_ms=seg_ms,
+                opacity=s.bengali_opacity,
+                x=bn_x,
+                y=bn_y,
+            )
             events.append(
                 f"Dialogue: 1,{start_ts},{end_ts},Bengali,,"
                 f"{bn_margin},{bn_margin},0,,"
-                rf"{{{bn_fade_tag}{_alpha_tag(s.bengali_opacity)}"
-                rf"\an5\pos({bn_x},{bn_y})}}{bengali_text}"
+                rf"{{{bn_tags}}}{bengali_text}"
             )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)

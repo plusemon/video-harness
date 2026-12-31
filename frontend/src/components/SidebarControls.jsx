@@ -17,11 +17,16 @@ import {
   Wand2,
   ChevronDown,
   Play,
+  Dices,
 } from 'lucide-react'
 import {
   FALLBACK_BACKGROUND_EFFECTS,
   effectLabel,
 } from '../backgroundEffects.js'
+import {
+  FALLBACK_CAPTION_ANIMATIONS,
+  findCaptionAnimation,
+} from '../captionAnimations.js'
 import {
   CANVAS_H,
   CANVAS_W,
@@ -156,6 +161,7 @@ export default function SidebarControls({
   uploading = null,
   health = null,
   effectCatalog = FALLBACK_BACKGROUND_EFFECTS,
+  captionAnimations = FALLBACK_CAPTION_ANIMATIONS,
   resolvedBackgroundEffect = 'slow_push',
   scriptMood = '',
   openSection = 'concept',
@@ -184,6 +190,8 @@ export default function SidebarControls({
   const [previewPlaying, setPreviewPlaying] = useState(null)
   const [previewError, setPreviewError] = useState('')
   const [previewNote, setPreviewNote] = useState('')
+  const [conceptBusy, setConceptBusy] = useState(false)
+  const [conceptError, setConceptError] = useState('')
 
   useEffect(() => {
     if (settings.tts_engine !== 'elevenlabs' || !health?.has_elevenlabs_key) return
@@ -223,6 +231,13 @@ export default function SidebarControls({
   const activeFonts = fonts?.[activeLang]?.length
     ? fonts[activeLang]
     : [{ name: activeCaption.font, label: activeCaption.font }]
+  const animationCatalog = captionAnimations?.length
+    ? captionAnimations
+    : FALLBACK_CAPTION_ANIMATIONS
+  const activeAnimation = findCaptionAnimation(
+    animationCatalog,
+    activeCaption.anim_preset,
+  )
 
   const conceptSummary = topic.trim() ? topic.trim() : 'No topic yet'
   const voiceSummary = `${engineLabels[settings.tts_engine] || settings.tts_engine}${
@@ -230,7 +245,7 @@ export default function SidebarControls({
   }`
   const captionsSummary = `Bangla${
     settings.urdu_show !== false ? ' + Urdu' : ''
-  } · ${settings.bengali_font}`
+  } · ${findCaptionAnimation(animationCatalog, activeCaption.anim_preset).label}`
   const bgEffectCatalog = effectCatalog?.length
     ? effectCatalog
     : FALLBACK_BACKGROUND_EFFECTS
@@ -255,6 +270,26 @@ export default function SidebarControls({
     onCaptionChange?.(activeLang, { [key]: value })
   }
 
+  function chooseCaptionAnimation(preset) {
+    onCaptionChange?.(activeLang, {
+      anim_preset: preset.id,
+      fade_ms: Number(preset.default_duration_ms) || 300,
+      anim_intensity: Number(preset.default_intensity ?? 0.6),
+      anim_exit: !!preset.supports_exit,
+    })
+  }
+
+  function applyAnimationToBoth() {
+    const patch = {
+      anim_preset: activeCaption.anim_preset,
+      fade_ms: activeCaption.fade_ms,
+      anim_intensity: activeCaption.anim_intensity,
+      anim_exit: activeCaption.anim_exit,
+    }
+    onCaptionChange?.('bengali', patch)
+    onCaptionChange?.('urdu', patch)
+  }
+
   function setCaptionPosition(xPx, yPx) {
     const x = Math.min(Math.max(Number(xPx) || 0, MIN_X), MAX_X)
     const y = Math.min(Math.max(Number(yPx) || 0, 0), CANVAS_H)
@@ -271,6 +306,33 @@ export default function SidebarControls({
 
   function trigger(input) {
     input?.current?.click()
+  }
+
+  async function generateRandomConcept() {
+    if (conceptBusy) return
+    setConceptBusy(true)
+    setConceptError('')
+    try {
+      const res = await fetch('/api/concept/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: settings.provider,
+          tone: scriptOptions.tone === 'auto' ? '' : scriptOptions.tone,
+          audience: scriptOptions.audience.trim(),
+          avoid: topic.trim(),
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`)
+      const nextTopic = (data?.topic || '').trim()
+      if (!nextTopic) throw new Error('The model returned an empty concept.')
+      onTopicChange?.(nextTopic)
+    } catch (err) {
+      setConceptError(err?.message || 'Could not generate a concept.')
+    } finally {
+      setConceptBusy(false)
+    }
   }
 
   function onFile(kind, event) {
@@ -433,9 +495,29 @@ export default function SidebarControls({
           onToggle={toggleSection}
         >
           <div className="field">
-            <label className="field-label" htmlFor="topic">
-              Topic or mood
-            </label>
+            <div className="field-head">
+              <label className="field-label" htmlFor="topic">
+                Topic or mood
+              </label>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={generateRandomConcept}
+                disabled={conceptBusy || (health && !hasLlmKey)}
+                aria-label="Generate random concept"
+                title={
+                  health && !hasLlmKey
+                    ? 'Add a Gemini or OpenAI API key to generate concepts'
+                    : 'Generate a random concept with the AI model'
+                }
+              >
+                {conceptBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Dices className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
             <textarea
               id="topic"
               value={topic}
@@ -450,8 +532,15 @@ export default function SidebarControls({
               className="field-input resize-none"
               placeholder="e.g. একাকীত্ব ও রাতের নীরবতা"
             ></textarea>
+            {conceptError && (
+              <p className="notice">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{conceptError}</span>
+              </p>
+            )}
             <p className="hint">
-              Use the <strong>Generate Script</strong> button in the top bar to write the script.
+              Use the <strong>dice button</strong> for an AI idea, then{' '}
+              <strong>Generate Script</strong> in the top bar to write the script.
             </p>
           </div>
 
@@ -733,7 +822,7 @@ export default function SidebarControls({
                   }}
                   className="mt-1.5"
                 >
-                  <option value="">Default (from .env)</option>
+                  <option value="">Select a voice…</option>
                   {elevenLoading && <option value="">Loading voices…</option>}
                   {elevenVoices.map((voice) => (
                     <option key={voice.voice_id} value={voice.voice_id}>
@@ -1074,27 +1163,97 @@ export default function SidebarControls({
             </p>
           </div>
 
+          <div className="subpanel space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="field-label !mb-0">Text animation</span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm !px-2"
+                onClick={applyAnimationToBoth}
+              >
+                Apply to both
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {animationCatalog.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  title={preset.description}
+                  onClick={() => chooseCaptionAnimation(preset)}
+                  className={`preset-btn ${
+                    activeAnimation.id === preset.id ? 'is-active' : ''
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] leading-relaxed text-fg-3">
+              {activeAnimation.description}
+            </p>
+          </div>
+
           <div className="field">
             <div className="flex items-center justify-between">
               <label className="field-label !mb-0" htmlFor="capFade">
-                Fade duration
+                Animation duration
               </label>
               <span className="font-mono text-[11px] text-accent-text">
-                {activeCaption.fade_ms} ms
+                {activeAnimation.id === 'none' ? '—' : `${activeCaption.fade_ms} ms`}
               </span>
             </div>
             <input
               id="capFade"
               value={activeCaption.fade_ms}
+              disabled={activeAnimation.id === 'none'}
               onChange={(e) => setCaption('fade_ms', Number(e.target.value))}
               type="range"
               min="0"
               max="1500"
-              step="50"
+              step="20"
               className="range"
               style={fillPct(activeCaption.fade_ms, 0, 1500)}
             />
           </div>
+
+          {activeAnimation.id !== 'none' && activeAnimation.id !== 'fade' && (
+            <div className="field">
+              <div className="flex items-center justify-between">
+                <label className="field-label !mb-0" htmlFor="capAnimIntensity">
+                  Motion intensity
+                </label>
+                <span className="font-mono text-[11px] text-accent-text">
+                  {Math.round(Number(activeCaption.anim_intensity) * 100)}%
+                </span>
+              </div>
+              <input
+                id="capAnimIntensity"
+                value={activeCaption.anim_intensity}
+                onChange={(e) =>
+                  setCaption('anim_intensity', Number(e.target.value))
+                }
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                className="range"
+                style={fillPct(activeCaption.anim_intensity, 0, 1)}
+              />
+            </div>
+          )}
+
+          {activeAnimation.supports_exit && activeAnimation.id !== 'none' && (
+            <label className="toggle-row">
+              <span>Animate exit</span>
+              <input
+                type="checkbox"
+                checked={activeCaption.anim_exit !== false}
+                onChange={(e) => setCaption('anim_exit', e.target.checked)}
+                className="checkbox"
+              />
+            </label>
+          )}
         </Group>
 
         {/* Background & Music */}

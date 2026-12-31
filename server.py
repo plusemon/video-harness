@@ -35,6 +35,7 @@ from agent import (
     _clean_direction,
     _direction_issue,
     _tag_boundary_issues,
+    generate_concept,
     generate_script,
     generate_script_checked,
 )
@@ -63,6 +64,11 @@ from config import (
     font_line_height,
     get_config,
     hex_to_ass_color,
+)
+from caption_animations import (
+    caption_animation_catalog_public,
+    clamp_caption_animation_intensity,
+    resolve_caption_animation,
 )
 from effects import (
     BACKGROUND_EFFECT_IDS,
@@ -188,6 +194,9 @@ class Settings(BaseModel):
     bengali_x: float = Field(default=0.5, ge=0, le=1)
     bengali_y: float = Field(default=0.5224, ge=0, le=1)
     bengali_fade_ms: int = Field(default=300, ge=0, le=2000)
+    bengali_anim_preset: str = "fade"
+    bengali_anim_intensity: float = Field(default=0.6, ge=0, le=1)
+    bengali_anim_exit: bool = True
 
     # Urdu caption controls
     urdu_show: bool = True
@@ -201,6 +210,9 @@ class Settings(BaseModel):
     urdu_x: float = Field(default=0.5, ge=0, le=1)
     urdu_y: float = Field(default=0.4776, ge=0, le=1)
     urdu_fade_ms: int = Field(default=300, ge=0, le=2000)
+    urdu_anim_preset: str = "fade"
+    urdu_anim_intensity: float = Field(default=0.6, ge=0, le=1)
+    urdu_anim_exit: bool = True
 
 
 class LineInput(BaseModel):
@@ -219,6 +231,13 @@ class ScriptGenerateRequest(BaseModel):
     line_count: int | None = Field(default=None, ge=4, le=10)
     audience: str = Field(default="", max_length=200)
     run_id: str | None = None
+
+
+class ConceptGenerateRequest(BaseModel):
+    provider: Literal["auto", "gemini", "openai"] = "auto"
+    tone: str = Field(default="", max_length=100)
+    audience: str = Field(default="", max_length=200)
+    avoid: str = Field(default="", max_length=500)
 
 
 class VoicePreviewRequest(BaseModel):
@@ -427,7 +446,12 @@ def _apply_settings(cfg: AppConfig, s: Settings) -> None:
     sub.bengali_opacity = float(s.bengali_opacity)
     sub.bengali_x = float(s.bengali_x)
     sub.bengali_y = float(s.bengali_y)
-    sub.bengali_fade_ms = max(0, bn_fade)
+    sub.bengali_fade_ms = max(0, min(2000, bn_fade))
+    sub.bengali_anim_preset = resolve_caption_animation(s.bengali_anim_preset)
+    sub.bengali_anim_intensity = clamp_caption_animation_intensity(
+        s.bengali_anim_intensity
+    )
+    sub.bengali_anim_exit = bool(s.bengali_anim_exit)
 
     sub.secondary_show = bool(s.urdu_show)
     sub.secondary_font_size = int(round(s.urdu_size))
@@ -438,7 +462,12 @@ def _apply_settings(cfg: AppConfig, s: Settings) -> None:
     sub.secondary_opacity = float(s.urdu_opacity)
     sub.secondary_x = float(s.urdu_x)
     sub.secondary_y = float(s.urdu_y)
-    sub.secondary_fade_ms = max(0, ur_fade)
+    sub.secondary_fade_ms = max(0, min(2000, ur_fade))
+    sub.secondary_anim_preset = resolve_caption_animation(s.urdu_anim_preset)
+    sub.secondary_anim_intensity = clamp_caption_animation_intensity(
+        s.urdu_anim_intensity
+    )
+    sub.secondary_anim_exit = bool(s.urdu_anim_exit)
 
 
 def _verse_lines(lines: list[LineInput]) -> list[VerseLine]:
@@ -649,6 +678,9 @@ def _default_settings(cfg: AppConfig) -> Settings:
         bengali_x=sub.bengali_x,
         bengali_y=sub.bengali_y,
         bengali_fade_ms=sub.bengali_fade_ms,
+        bengali_anim_preset=sub.bengali_anim_preset,
+        bengali_anim_intensity=sub.bengali_anim_intensity,
+        bengali_anim_exit=sub.bengali_anim_exit,
         urdu_font=sub.secondary_font,
         urdu_show=sub.secondary_show,
         urdu_size=sub.secondary_font_size,
@@ -660,6 +692,9 @@ def _default_settings(cfg: AppConfig) -> Settings:
         urdu_x=sub.secondary_x,
         urdu_y=sub.secondary_y,
         urdu_fade_ms=sub.secondary_fade_ms,
+        urdu_anim_preset=sub.secondary_anim_preset,
+        urdu_anim_intensity=sub.secondary_anim_intensity,
+        urdu_anim_exit=sub.secondary_anim_exit,
     )
 
 
@@ -764,6 +799,7 @@ def health() -> dict[str, Any]:
         "defaults": defaults.model_dump(),
         "background_effects": effect_catalog_public(),
         "background_effect_moods": mood_rules_public(),
+        "caption_animations": caption_animation_catalog_public(),
     }
 
 
@@ -930,6 +966,22 @@ def api_get_edge_voice_preview(voice: str) -> FileResponse:
     if not path.is_file():
         raise HTTPException(status_code=404, detail="No cached preview for this voice.")
     return FileResponse(path, media_type="audio/mpeg", content_disposition_type="inline")
+
+
+@app.post("/api/concept/generate")
+def api_generate_concept(payload: ConceptGenerateRequest) -> dict[str, Any]:
+    cfg = get_config()
+    try:
+        topic = generate_concept(
+            config=cfg,
+            provider=payload.provider,
+            tone=payload.tone,
+            audience=payload.audience,
+            avoid=payload.avoid,
+        )
+    except Exception as exc:  # noqa: BLE001 - surface provider errors to the UI
+        raise HTTPException(status_code=502, detail=f"Concept generation failed: {exc}") from exc
+    return {"topic": topic}
 
 
 @app.post("/api/script/generate")
