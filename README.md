@@ -1,6 +1,7 @@
-# Video Harness — Kobita Studio
+# Reel Studio — Universal AI Video Reels Maker
 
-AI pipeline that turns a topic into a 9:16 bilingual (Bengali + Urdu) poetry Reel:
+Universal AI video Reels maker that turns any topic, idea, story or message into a
+9:16 vertical Reel. It currently ships with a bilingual (Bengali + Urdu) workflow:
 LLM script → TTS voiceover → synced subtitles → FFmpeg render with background,
 Ken Burns motion, particles, watermark and music mix.
 
@@ -185,7 +186,7 @@ Uploaded assets are stored in `assets/backgrounds/`, `assets/bg_music/` and
 | `GET /api/voices/elevenlabs` | List ElevenLabs voices (server-side API key) |
 | `POST /api/voices/gemini/preview` | Generate/cache a Gemini Draft voice preview |
 | `POST /api/voices/edge/preview` | Generate/cache an Edge TTS voice preview |
-| `POST /api/script/generate` | Generate 6–8 line bilingual script from topic |
+| `POST /api/script/generate` | Generate a short Reel script from any topic |
 | `GET /api/assets` / `POST /api/assets/upload` | List / upload background, music, overlay |
 | `POST /api/audio/generate` | Synthesize voiceover + derive timestamps |
 | `POST /api/render` | Build `.ass`, burn subtitles + mix audio into MP4 |

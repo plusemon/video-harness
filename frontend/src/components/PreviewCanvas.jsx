@@ -626,7 +626,7 @@ export default function PreviewCanvas({
               <Loader2 className="h-7 w-7 animate-spin text-accent-text" />
               <p className="text-[12.5px] font-bold text-fg">
                 {busy === 'script'
-                  ? 'Writing your poem…'
+                  ? 'Writing your script…'
                   : busy === 'audio'
                     ? 'Synthesizing voiceover…'
                     : 'Rendering video…'}

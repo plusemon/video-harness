@@ -1378,14 +1378,39 @@ def api_update_run(run_id: str, payload: RunStateUpdateRequest) -> dict[str, Any
     return {"run": _run_public(run_id, meta, run_dir)}
 
 
+def _delete_run_dir(run_dir: Path) -> None:
+    """Remove a run directory, tolerating read-only files in older projects."""
+    def handle_error(func: Any, path: str, exc_info: Any) -> None:  # noqa: ANN401
+        try:
+            Path(path).chmod(0o700)
+        except OSError:
+            pass
+        func(path)
+
+    try:
+        shutil.rmtree(run_dir, onerror=handle_error)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Could not delete project folder: {exc}"
+        ) from exc
+
+
 @app.delete("/api/runs/{run_id}")
 def api_delete_run(run_id: str) -> dict[str, Any]:
     cfg = get_config()
     run_dir = _run_dir(cfg, run_id)
-    if not run_dir.is_dir():
+    if not run_dir.exists():
         raise HTTPException(status_code=404, detail="Run not found.")
-    shutil.rmtree(run_dir)
+    if not run_dir.is_dir():
+        raise HTTPException(status_code=400, detail="Run path is not a folder.")
+    _delete_run_dir(run_dir)
     return {"deleted": run_id}
+
+
+@app.post("/api/runs/{run_id}/delete")
+def api_delete_run_post(run_id: str) -> dict[str, Any]:
+    """Fallback for proxies/browsers that block HTTP DELETE."""
+    return api_delete_run(run_id)
 
 
 @app.get("/api/runs/{run_id}/video")

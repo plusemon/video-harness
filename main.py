@@ -26,7 +26,7 @@ from subtitle import build_ass_subtitles
 def _slugify(text: str) -> str:
     cleaned = re.sub(r"[^\w\s-]", "", text, flags=re.UNICODE).strip().lower()
     slug = re.sub(r"[-\s]+", "_", cleaned)
-    return slug[:48] or "poetry_reel"
+    return slug[:48] or "reel"
 
 
 def _pick_first_file(directory: Path, extensions: tuple[str, ...]) -> Path | None:
@@ -87,9 +87,9 @@ def _build_dry_run_script(topic: str, show_secondary: bool) -> ReelScript:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Generate 9:16 vertical bilingual poetry/quote Reels from a topic."
+        description="Generate 9:16 vertical AI video Reels from any topic, story or message."
     )
-    parser.add_argument("topic", help="Topic or prompt for the poetry Reel.")
+    parser.add_argument("topic", help="Topic, prompt or idea for the Reel.")
     parser.add_argument("--bg-image", type=Path, help="Optional background image path.")
     parser.add_argument("--bg-audio", type=Path, help="Optional ambient BGM audio path.")
     parser.add_argument("--overlay", type=Path, help="Optional dust/particle overlay video path.")

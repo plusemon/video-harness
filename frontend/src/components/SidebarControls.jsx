@@ -451,7 +451,7 @@ export default function SidebarControls({
               placeholder="e.g. একাকীত্ব ও রাতের নীরবতা"
             ></textarea>
             <p className="hint">
-              Use the <strong>Generate Script</strong> button in the top bar to write the poem.
+              Use the <strong>Generate Script</strong> button in the top bar to write the script.
             </p>
           </div>
 

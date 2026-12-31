@@ -684,9 +684,27 @@ export default function App() {
   async function deleteRun(run) {
     if (busy || deletingId) return
     const id = run.run_id
+    const path = `/api/runs/${encodeURIComponent(id)}`
     setDeletingId(id)
     try {
-      await api(`/api/runs/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      try {
+        await api(path, { method: 'DELETE' })
+      } catch (err) {
+        const msg = String(err?.message || '')
+        // Already gone on the server — treat as a successful delete.
+        if (msg.includes('HTTP 404')) {
+          // Fall through and refresh the list below.
+        } else if (
+          err instanceof TypeError ||
+          /Failed to fetch|NetworkError|Load failed/i.test(msg) ||
+          /HTTP 405|HTTP 501/.test(msg)
+        ) {
+          // Some proxies/browsers block DELETE; retry with a POST fallback.
+          await api(`${path}/delete`, { method: 'POST' })
+        } else {
+          throw err
+        }
+      }
       setRuns((prev) => prev.filter((r) => r.run_id !== id))
       setConfirmDeleteId(null)
       if (id === runId) {
@@ -968,12 +986,12 @@ export default function App() {
       run: generateScript,
       hint:
         busy === 'script'
-          ? 'Writing poetry…'
+          ? 'Writing script…'
           : !topic.trim()
             ? 'Enter a topic above to unlock this step.'
             : hasLines
-              ? 'Regenerates a fresh poem for the current topic.'
-              : 'Writes the bilingual poem from your topic.',
+              ? 'Regenerates a fresh script for the current topic.'
+              : 'Writes a Reel script from your topic.',
     }
   }
 
@@ -983,16 +1001,16 @@ export default function App() {
     <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-ink text-fg">
       {/* ================= Top bar: brand + stepper + actions ================= */}
       <header className="topbar">
-        <a className="brand" href="#" aria-label="Kobita Studio home" onClick={(e) => e.preventDefault()}>
+        <a className="brand" href="#" aria-label="Reel Studio home" onClick={(e) => e.preventDefault()}>
           <span className="brand-mark">
             <Clapperboard className="h-[18px] w-[18px]" />
           </span>
           <span className="brand-text">
             <span className="brand-line">
-              Kobita <span className="brand-accent">Studio</span>
+              Reel <span className="brand-accent">Studio</span>
               <span className="brand-tag">Video Harness</span>
             </span>
-            <span className="brand-sub">{scriptTitle || 'Bilingual poetry reel workbench'}</span>
+            <span className="brand-sub">{scriptTitle || 'Universal AI video Reel maker'}</span>
           </span>
         </a>
 
@@ -1252,7 +1270,7 @@ export default function App() {
             )}
             {action.busyKey === busy
               ? busy === 'script'
-                ? 'Writing poetry…'
+                ? 'Writing script…'
                 : busy === 'audio'
                   ? 'Generating voice…'
                   : 'Rendering video…'

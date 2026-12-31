@@ -1,4 +1,4 @@
-"""LLM agent that generates structured emotional poetry scripts."""
+"""LLM agent that generates structured scripts for short vertical video Reels."""
 
 from __future__ import annotations
 
@@ -52,9 +52,9 @@ WHITESPACE_RE = re.compile(r"\s+")
 
 
 class VerseLine(BaseModel):
-    """A single bilingual quote/poetry line."""
+    """A single bilingual script line."""
 
-    bengali: str = Field(min_length=1, description="Poetic Bengali line.")
+    bengali: str = Field(min_length=1, description="Expressive Bengali line.")
     urdu: str = Field(
         default="",
         description="Parallel emotional translation in Urdu (or secondary language).",
@@ -96,7 +96,7 @@ def _build_prompt(
 ) -> str:
     if secondary_lang and secondary_lang.lower() != "none":
         secondary_instruction = (
-            f"For each line, also provide a faithful, poetic {secondary_lang} translation "
+            f"For each line, also provide a faithful, natural {secondary_lang} translation "
             f"in the `urdu` field. Write it only in {secondary_lang}'s native script — "
             f"never mix Bengali characters into the `urdu` field and never mix Arabic/Urdu "
             f"characters into the `bengali` field."
@@ -122,11 +122,11 @@ def _build_prompt(
     )
 
     return (
-        f"You are an acclaimed Bengali poet and visual director.\n"
+        f"You are an acclaimed Bengali scriptwriter and visual director.\n"
         f"Topic: {topic}\n"
         f"{tone_instruction}\n"
         f"{audience_instruction}\n\n"
-        f"Write short, deeply emotional, rhythmic Bengali poetry/quote lines "
+        f"Write short, engaging, expressive Bengali script lines "
         f"suitable for a 9:16 vertical aesthetic Reel. {count_instruction}\n"
         f"Craft rules:\n"
         f"- Open with a strong hook line that stops the scroll.\n"
@@ -580,7 +580,7 @@ def _call_openai(prompt: str, config: AppConfig, model: str | None = None) -> Re
         {
             "role": "system",
             "content": (
-                "You generate structured JSON poetry scripts for short vertical videos. "
+                "You generate structured JSON scripts for short vertical video Reels. "
                 "Return only a valid JSON object matching this schema: "
                 f"{json.dumps(ReelScript.model_json_schema())}"
             ),
